@@ -530,7 +530,7 @@ header .status .dot.connected { background: #22c55e; }
   opacity: 1;
 }
 
-#agent-list {
+.agent-list {
   list-style: none;
   padding: 4px 14px 16px;
   display: flex;
@@ -538,7 +538,7 @@ header .status .dot.connected { background: #22c55e; }
   gap: 6px;
 }
 
-#agent-list li {
+.agent-list li {
   padding: 14px 16px;
   border-radius: 12px;
   cursor: pointer;
@@ -548,34 +548,34 @@ header .status .dot.connected { background: #22c55e; }
   transition: background 0.15s, box-shadow 0.15s;
 }
 
-#agent-list li:hover {
+.agent-list li:hover {
   background: var(--bg);
 }
 
-#agent-list li.active {
+.agent-list li.active {
   background: var(--primary-light);
   box-shadow: inset 3px 0 0 var(--primary);
 }
 
-#agent-list li .agent-icon {
+.agent-list li .agent-icon {
   font-size: 1.4rem;
   line-height: 1;
   flex-shrink: 0;
   padding-top: 2px;
 }
 
-#agent-list li .agent-info {
+.agent-list li .agent-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-#agent-list li .agent-label {
+.agent-list li .agent-label {
   font-weight: 600;
   font-size: 0.9rem;
 }
 
-#agent-list li .agent-desc {
+.agent-list li .agent-desc {
   font-size: 0.78rem;
   color: var(--muted);
   line-height: 1.3;
@@ -1069,14 +1069,14 @@ header .status .dot.connected { background: #22c55e; }
 
 /* ── Responsive: collapse sidebar on narrow screens ───────── */
 /* ── Sidebar sections (Assistants / Agent teams) ──────────── */
-#agent-list li.agent-section {
+.agent-list li.agent-section {
   cursor: default;
   padding: 14px 4px 2px;
   flex-direction: column;
   gap: 2px;
 }
-#agent-list li.agent-section:hover { background: none; }
-#agent-list li.agent-section:first-child { padding-top: 4px; }
+.agent-list li.agent-section:hover { background: none; }
+.agent-list li.agent-section:first-child { padding-top: 4px; }
 .agent-section-title {
   font-size: 0.7rem;
   font-weight: 700;
@@ -1098,7 +1098,7 @@ header .status .dot.connected { background: #22c55e; }
   color: var(--primary-hover);
   vertical-align: 1px;
 }
-#agent-list li.active .level-chip { background: var(--surface); }
+.agent-list li.active .level-chip { background: var(--surface); }
 
 /* ── Team overview panel (right) ──────────────────────────── */
 .team-panel {

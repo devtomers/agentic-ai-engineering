@@ -33,6 +33,9 @@
         <button class="sidebar-nav-btn active" data-tab="agents" onclick="switchSidebarTab('agents')" title="Agents">
           <span class="nav-icon">🤖</span><span class="nav-label">Agents</span>
         </button>
+        <button class="sidebar-nav-btn" data-tab="teams" onclick="switchSidebarTab('teams')" title="Agent teams (levels 1–5)">
+          <span class="nav-icon">👥</span><span class="nav-label">Teams</span>
+        </button>
         <button class="sidebar-nav-btn" data-tab="artifacts" id="artifacts-tab-btn" onclick="switchSidebarTab('artifacts')" style="display:none" title="Artifacts">
           <span class="nav-icon">📎</span><span class="nav-label">Artifacts</span>
         </button>
@@ -42,14 +45,20 @@
         <button class="sidebar-nav-btn" data-tab="rag" id="rag-tab-btn" onclick="switchSidebarTab('rag')" style="display:none" title="RAG Documents">
           <span class="nav-icon">🗂️</span><span class="nav-label">RAG Docs</span>
         </button>
-        <button class="sidebar-nav-btn" data-tab="team" id="team-tab-btn" onclick="switchSidebarTab('team')" style="display:none" title="Team controls">
-          <span class="nav-icon">🎛️</span><span class="nav-label">Team</span>
+        <button class="sidebar-nav-btn" data-tab="team" id="team-tab-btn" onclick="switchSidebarTab('team')" style="display:none" title="Settings of the selected team or agent">
+          <span class="nav-icon">🎛️</span><span class="nav-label">Settings</span>
         </button>
       </nav>
 
       <div class="sidebar-panel" id="panel-agents">
-        <ul id="agent-list">
-          <!-- Populated dynamically from /api/agents -->
+        <ul id="agent-list" class="agent-list">
+          <!-- Single and external agents, populated from /api/v1/agents -->
+        </ul>
+      </div>
+
+      <div class="sidebar-panel" id="panel-teams" style="display:none">
+        <ul id="team-list" class="agent-list">
+          <!-- Agent teams (levels 1-5), populated from /api/v1/agents -->
         </ul>
       </div>
 

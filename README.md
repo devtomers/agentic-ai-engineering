@@ -226,7 +226,7 @@ When you open the chat, the **greeting agent** welcomes you. It is the default a
 Every conversation is its own ADK session, and **nothing is deleted when you switch**:
 
 - **Tabs** above the chat: one tab per conversation. **+** or **New Session** starts a new conversation with the current agent.
-- **Clicking an agent** in the sidebar goes to its open tab – or, if it has none, **resumes its last conversation** (only an agent you never used starts a new one).
+- **Clicking an agent or team** in the sidebar (🤖 Agents / 👥 Teams) goes to its open tab – or, if it has none, **resumes its last conversation** (only an agent you never used starts a new one).
 - **Closing:** **×** closes a tab, **Close others** closes all tabs except the active one. Closing only *hides* the conversation – it stays on the server and can be reopened. A conversation in which you never wrote anything is deleted when you close it.
 - **🕘 All conversations** has two lists: **Open tabs** and **Closed – kept on the server**. Click a conversation to reopen it, 🗑 deletes one for good, **Delete all closed conversations** cleans up in one go.
 - Reopening a tab replays the stored conversation: messages, status lines, approval cards and the team overview. An approval that is still open can be answered then; one you skipped by sending a new message shows as *not answered*.
@@ -323,16 +323,16 @@ Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) an
 | 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | The model *creates* new specialists |
 | 5 | 🤝 **Peer Team** | Peers transfer to each other, shared board in session state | The peers decide among themselves – no boss |
 
-The sidebar buttons **🤖 Agents**, **📎 Artifacts** and **🎛️ Team** stay at the top while the agent list scrolls (Memory and RAG Docs appear for the agents that use them). The agent list has three sections: **Assistants** (single agents), **External agents · A2A** (chip `A2A`) and **Agent teams** (with a level chip `L1`–`L5`).
+The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the four **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🎛️ Settings** (the controls of the selected team or agent) and – for the agents that use them – Memory and RAG Docs.
 
-| Agent | Sidebar | Team at work panel | 🎛️ Team controls |
+| Agent | Sidebar | Team at work panel | 🎛️ Settings |
 |---|---|---|---|
-| Welcome, Summarizer, Researcher, Course Expert, Tutor | Assistants | – | – |
-| 🌐 KARP Fact-Checker | External agents · A2A | `fact_checker_agent` (lead) + 🌐 KARP (`A2A remote`) | External agents |
-| 📄 Report Writer | Agent teams · L1 | 5 steps in ParallelAgent / LoopAgent / SequentialAgent boxes | – |
-| 🎓 Study Team | Agent teams · L2 | coordinator + 6 sub-agents (incl. `fact_checker`) + 🌐 KARP | External agents |
-| 🧠 Orchestrator | Agent teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
-| 🤝 Peer Team | Agent teams · L5 | entry + 6 peers (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
+| Welcome, Summarizer, Researcher, Course Expert, Tutor | 🤖 Agents · Assistants | – | – |
+| 🌐 KARP Fact-Checker | 🤖 Agents · External agents | `fact_checker_agent` (lead) + 🌐 KARP (`A2A remote`) | External agents |
+| 📄 Report Writer | 👥 Teams · L1 | 5 steps in ParallelAgent / LoopAgent / SequentialAgent boxes | – |
+| 🎓 Study Team | 👥 Teams · L2 | coordinator + 6 sub-agents (incl. `fact_checker`) + 🌐 KARP | External agents |
+| 🧠 Orchestrator | 👥 Teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
+| 🤝 Peer Team | 👥 Teams · L5 | entry + 6 peers (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
 
 **Seeing what the team does:** the chat shows each step (handoffs, plan, worker calls, new specialists) as a small status line. When a team is selected, the **Team at work** panel on the right shows the same live, per member:
 
@@ -346,7 +346,7 @@ The sidebar buttons **🤖 Agents**, **📎 Artifacts** and **🎛️ Team** sta
 
 The members come from the agent tree itself (`app/agent_repo/team_structure.py`, sent as `members` by `/api/v1/agents`), so the panel stays correct when a team changes. The live states are `team` / `plan` / `board` messages from `app/handlers/event_presenter.py`. Workers called as `AgentTool` run inside a tool call, so the panel shows when they start and finish, but not their inner steps. The panel is hidden on narrow screens (below 820 px).
 
-**Controlling levels 3–5 and external agents:** select a team (or the KARP Fact-Checker) and open the **🎛️ Team** tab in the sidebar. It shows only the controls that apply to the selected agent:
+**Controlling levels 3–5 and external agents:** select a team in 👥 Teams (or the KARP Fact-Checker in 🤖 Agents) and open **🎛️ Settings** in the sidebar. It shows only the controls that apply to the selected agent:
 
 - **Level 3:** maximum number of worker calls per request.
 - **Level 4 – new specialists:** `Off` / `Ask me` / `Auto`, max. specialists per request, and which tools a specialist may get.
@@ -375,7 +375,7 @@ SequentialAgent "report_writer"
 3. **Write ⇄ review loop:** the writer reads both results through the `{research_web?}` / `{research_docs?}` placeholders in its prompt and writes `draft`. The critic reads `{draft?}` and either lists improvements (→ next round, the writer revises) or calls `exit_loop` and replies "APPROVED". After at most 3 rounds the loop ends anyway.
 4. **PDF:** `PdfPublisherAgent` is a plain `BaseAgent` without a model. It turns the Markdown draft into a PDF artifact (Artifacts panel) and shows the report in the chat.
 
-**Key idea:** the agents never talk to each other. They only exchange data through **session state** (`output_key` → `{placeholder}`). There is nothing to control in the Team tab, because nothing is decided at runtime except when the critic is satisfied.
+**Key idea:** the agents never talk to each other. They only exchange data through **session state** (`output_key` → `{placeholder}`). There is nothing to control in 🎛️ Settings, because nothing is decided at runtime except when the critic is satisfied.
 
 **Try it:** select 📄 **Report Writer** and send a topic, e.g. *"Retrieval-Augmented Generation"*.
 
@@ -431,7 +431,7 @@ orchestrator
 If no worker fits a step (e.g. a devil's advocate, an exam question generator, a Socratic tutor), the orchestrator calls
 `spawn_specialist(role, instruction, task, tools)`:
 
-1. **Tools are filtered:** the specialist only gets tools that are ticked in the Team tab (`web_search`, `course_docs`, `files`). Others are dropped and reported as `denied_tools`.
+1. **Tools are filtered:** the specialist only gets tools that are ticked in 🎛️ Settings (`web_search`, `course_docs`, `files`). Others are dropped and reported as `denied_tools`.
 2. **The policy check** (`check_spawn_allowed`) applies the Team settings:
 
    | Setting | What happens |
@@ -462,7 +462,7 @@ The Peer Team has no boss. Six equal peers – `researcher`, `course_expert`, `s
    2. Do only its own part.
    3. `post_note` – post its *complete* result (the full draft, all findings with sources, the full review). The board is the only way the others see it.
    4. Either hand over to the best next peer with `transfer_to_agent`, or write the final answer for the user.
-4. **The handoff gate:** every `transfer_to_agent` call first goes through `gate_peer_handoff` (a `before_tool_callback` on every peer in `team_controls.py`). It applies the settings from the **🎛️ Team** tab:
+4. **The handoff gate:** every `transfer_to_agent` call first goes through `gate_peer_handoff` (a `before_tool_callback` on every peer in `team_controls.py`). It applies the settings from **🎛️ Settings**:
 
    | Setting | What happens |
    |---|---|
@@ -501,7 +501,7 @@ This app uses a real public A2A agent: **KARP Research by SoulDriver** (Australi
 
 **Where it is used:**
 
-- 🌐 **KARP Fact-Checker** in the sidebar: a local Gemini agent (`fact_checker_agent`) that phrases the claim, asks KARP and explains the result.
+- 🌐 **KARP Fact-Checker** in the sidebar (🤖 Agents → External agents · A2A): a local Gemini agent (`fact_checker_agent`) that phrases the claim, asks KARP and explains the result.
 - **Study Team** and **Peer Team:** a `fact_checker` member / peer.
 - **Orchestrator:** the tool `ask_karp` directly, e.g. *"Write three sentences on RAG and have the key fact checked externally."*
 
@@ -512,7 +512,7 @@ This app uses a real public A2A agent: **KARP Research by SoulDriver** (Australi
 3. **A2A call:** ADK's `RemoteA2aAgent` reads the agent card, sends a JSON-RPC `message/send` with the skill in the request metadata (`{"skill": "fact_check"}`) and waits for the A2A task.
 4. KARP's structured result (an A2A data part) is turned into short text (verdict, agreement, one line per model, sources); the agent answers with it. If KARP does not answer, the tool returns `unreachable` and the agent continues without it.
 
-**Seeing it:** the chat shows *🌐 … asks the external agent KARP Research via A2A*; the Team at work panel has a 🌐 **KARP Research** card (`A2A remote`) in the box *Outside this app · via A2A*. Click it – or *Show KARP's agent card* in the 🎛️ Team tab – to see the **live agent card** (endpoint, protocol version, skills, authentication). `GET /api/v1/external-agents` returns it as JSON.
+**Seeing it:** the chat shows *🌐 … asks the external agent KARP Research via A2A*; the Team at work panel has a 🌐 **KARP Research** card (`A2A remote`) in the box *Outside this app · via A2A*. Click it – or *Show KARP's agent card* in 🎛️ Settings – to see the **live agent card** (endpoint, protocol version, skills, authentication). `GET /api/v1/external-agents` returns it as JSON.
 
 **Things to know:** the request text leaves the app (to SoulDriver and from there to OpenAI, xAI, Anthropic and Google) – that is why `Ask me` is the default. The free quota counts per client address and resets at 00:00 UTC. KARP is a third-party beta service and may change or be offline. Over MCP nobody can approve, so external calls are switched off there.
 

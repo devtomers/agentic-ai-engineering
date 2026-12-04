@@ -12,7 +12,8 @@ const sendBtn       = document.getElementById("send-btn");
 const typingEl      = document.getElementById("typing");
 const statusDot     = document.getElementById("status-dot");
 const statusText    = document.getElementById("status-text");
-const agentListEl   = document.getElementById("agent-list");
+const agentListEl   = document.getElementById("agent-list");   // Agents tab
+const teamListEl    = document.getElementById("team-list");    // Teams tab
 const sidebar       = document.getElementById("sidebar");
 const overlay       = document.getElementById("sidebar-overlay");
 const fileInput     = document.getElementById("file-input");
@@ -83,23 +84,24 @@ async function loadAgents() {
 
 function renderAgentList() {
   agentListEl.innerHTML = "";
+  teamListEl.innerHTML = "";
   var singles = agents.filter(function (a) { return !a.level && !a.external; });
   var external = agents.filter(function (a) { return a.external; });
   var teams = agents.filter(function (a) { return a.level; })
     .sort(function (a, b) { return a.level - b.level; });
-  renderAgentSection("Assistants", "One agent, one job", singles);
-  renderAgentSection("External agents · A2A", "Run by other organisations", external);
-  renderAgentSection("Agent teams", "Levels 1–5: who decides what happens next?", teams);
+  renderAgentSection(agentListEl, "Assistants", "One agent, one job", singles);
+  renderAgentSection(agentListEl, "External agents \u00B7 A2A", "Run by other organisations", external);
+  renderAgentSection(teamListEl, "Agent teams", "Levels 1\u20135: who decides what happens next?", teams);
 }
 
-function renderAgentSection(title, subtitle, list) {
+function renderAgentSection(listEl, title, subtitle, list) {
   if (!list.length) return;
   var header = document.createElement("li");
   header.className = "agent-section";
   header.innerHTML =
     '<span class="agent-section-title">' + escapeHtml(title) + "</span>" +
     '<span class="agent-section-sub">' + escapeHtml(subtitle) + "</span>";
-  agentListEl.appendChild(header);
+  listEl.appendChild(header);
 
   list.forEach(function (agent) {
     // Team descriptions start with "Level 2 · ..." – show that as a chip instead.
@@ -117,15 +119,15 @@ function renderAgentSection(title, subtitle, list) {
         '<div class="agent-desc">' + escapeHtml(match ? match[2] : agent.description) + "</div>" +
       "</div>";
     li.onclick = function () { selectAgent(agent.id); };
-    agentListEl.appendChild(li);
+    listEl.appendChild(li);
   });
 }
 
 function highlightAgent(agentId) {
   selectedAgentId = agentId;
-  for (const li of agentListEl.children) {
+  document.querySelectorAll(".agent-list li").forEach(function (li) {
     li.classList.toggle("active", li.dataset.agentId === agentId);
-  }
+  });
   var agentMeta = agents.find(function (a) { return a.id === agentId; });
 
   // Show file upload only for agents that declare has_upload
@@ -189,6 +191,7 @@ function switchSidebarTab(tab) {
   btns.forEach(function (b) { b.classList.toggle("active", b.dataset.tab === tab); });
 
   panelAgents.style.display    = (tab === "agents")    ? "" : "none";
+  document.getElementById("panel-teams").style.display = (tab === "teams") ? "" : "none";
   panelArtifacts.style.display = (tab === "artifacts") ? "" : "none";
   panelMemory.style.display    = (tab === "memory")    ? "" : "none";
   panelRag.style.display       = (tab === "rag")       ? "" : "none";
