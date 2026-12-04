@@ -1,22 +1,35 @@
-"""Agent registry – maps agent_id to LlmAgent instances and display metadata.
+"""Agent registry – maps agent_id to agent instances and display metadata.
 
 To add a new agent:
   1. Create a new sub-package under agent_repo/
   2. Import the agent here
   3. Add an entry to AGENT_REGISTRY
+
+Agent levels (how dynamic the collaboration is):
+  1 fixed workflow · 2 dynamic routing · 3 dynamic planning ·
+  4 dynamic team building · 5 self-organizing team
 """
 
-from google.adk.agents import LlmAgent
+from google.adk.agents import BaseAgent
 
+from app.agent_repo.course_expert_agent import course_expert_agent
+from app.agent_repo.fact_checker_agent import fact_checker_agent
 from app.agent_repo.greeting_agent import greeting_agent
+from app.agent_repo.orchestrator_agent import orchestrator_agent
+from app.agent_repo.peer_team import peer_team
+from app.agent_repo.report_agent import report_agent
+from app.agent_repo.researcher_agent import researcher_agent
+from app.agent_repo.study_team import study_team
 from app.agent_repo.summarizer_agent import summarizer_agent
-
+from app.agent_repo.team_structure import team_members
+from app.agent_repo.tutor_agent import tutor_agent
 
 # Optional UI capability flags an entry may set to True.
 _UI_FLAGS = ("has_upload", "has_artifacts", "has_memory", "has_rag")
 
 
 AGENT_REGISTRY: dict[str, dict] = {
+    # ── Single agents ────────────────────────────────────────────────────
     "greeting_agent": {
         "agent": greeting_agent,
         "label": "Welcome",
@@ -31,10 +44,79 @@ AGENT_REGISTRY: dict[str, dict] = {
         "has_upload": True,
         "has_artifacts": True,
     },
+    "researcher_agent": {
+        "agent": researcher_agent,
+        "label": "Researcher",
+        "description": "Researches current information on the web, with sources.",
+        "icon": "🔎",
+    },
+    "course_expert_agent": {
+        "agent": course_expert_agent,
+        "label": "Course Expert",
+        "description": "Answers only from the course documents (RAG).",
+        "icon": "📚",
+        "has_rag": True,
+    },
+    "tutor_agent": {
+        "agent": tutor_agent,
+        "label": "Tutor",
+        "description": "Quizzes you and remembers your learning progress.",
+        "icon": "🧑‍🏫",
+        "has_upload": True,
+        "has_memory": True,
+    },
+    # ── External agents (A2A) ────────────────────────────────────────────
+    "fact_checker_agent": {
+        "agent": fact_checker_agent,
+        "label": "KARP Fact-Checker",
+        "description": "External agent via A2A: GPT, Gemini, Grok and Claude check a claim.",
+        "icon": "🌐",
+        "external": True,
+        "team_controls": ["external"],
+    },
+    # ── Multi-agent systems ──────────────────────────────────────────────
+    "report_agent": {
+        "agent": report_agent,
+        "label": "Report Writer",
+        "description": "Level 1 · fixed workflow: parallel research → write ⇄ review → PDF.",
+        "icon": "📄",
+        "level": 1,
+        "has_artifacts": True,
+    },
+    "study_team": {
+        "agent": study_team,
+        "label": "Study Team",
+        "description": "Level 2 · dynamic routing: a coordinator hands you to the right expert.",
+        "icon": "🎓",
+        "level": 2,
+        "has_upload": True,
+        "has_artifacts": True,
+        "team_controls": ["external"],
+    },
+    "orchestrator_agent": {
+        "agent": orchestrator_agent,
+        "label": "Orchestrator",
+        "description": "Level 3+4 · plans, delegates in parallel and can create new specialists.",
+        "icon": "🧠",
+        "level": 4,
+        "has_upload": True,
+        "has_artifacts": True,
+        "team_controls": ["worker_calls", "spawn", "external"],
+    },
+    "peer_team": {
+        "agent": peer_team,
+        "label": "Peer Team",
+        "description": "Level 5 · self-organizing: peers decide among themselves who continues.",
+        "icon": "🤝",
+        "level": 5,
+        "has_upload": True,
+        "has_artifacts": True,
+        "team_controls": ["handoff", "external"],
+    },
 }
 
 
-def get_agent(agent_id: str) -> LlmAgent:
+def get_agent(agent_id: str) -> BaseAgent:
     """Look up an agent by ID. Raises KeyError if not found."""
     entry = AGENT_REGISTRY[agent_id]
     return entry["agent"]
@@ -43,17 +125,25 @@ def get_agent(agent_id: str) -> LlmAgent:
 def list_agents() -> list[dict]:
     """Return metadata for all registered agents (for the UI).
 
-    The UI also understands the optional flags ``has_upload``,
-    ``has_artifacts``, ``has_memory`` and ``has_rag``; when set to True it
-    shows the file upload button or the corresponding panel for that agent.
+    Optional fields: the flags ``has_upload``, ``has_artifacts``, ``has_memory`` and
+    ``has_rag`` (show the upload button / panels), ``level`` (1-5) and
+    ``team_controls`` (which controls the Team panel shows), ``external`` (talks to an
+    external A2A agent) and, for teams and external agents, ``members``
+    (see ``team_structure.team_members``) for the live team overview.
     """
-    return [
-        {
+    agents = []
+    for agent_id, meta in AGENT_REGISTRY.items():
+        entry = {
             "id": agent_id,
             "label": meta["label"],
             "description": meta["description"],
             "icon": meta["icon"],
             **{flag: True for flag in _UI_FLAGS if meta.get(flag)},
         }
-        for agent_id, meta in AGENT_REGISTRY.items()
-    ]
+        for key in ("level", "team_controls", "external"):
+            if key in meta:
+                entry[key] = meta[key]
+        if "level" in meta or meta.get("external"):
+            entry["members"] = team_members(meta["agent"])
+        agents.append(entry)
+    return agents

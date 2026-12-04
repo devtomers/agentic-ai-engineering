@@ -1,0 +1,27 @@
+"""Researcher agent – researches current information on the web, with sources."""
+
+from google.adk.agents import LlmAgent
+from google.adk.tools.google_search_tool import GoogleSearchTool
+
+from app.agent_repo.models import default_model
+from app.agent_repo.researcher_agent.prompt import RESEARCHER_INSTRUCTION
+
+DESCRIPTION = "Researches current information on the web (Google Search) and cites sources."
+
+
+def create_researcher_agent(
+    name: str = "researcher_agent", *, extra_instruction: str = "", extra_tools=(), **kwargs
+) -> LlmAgent:
+    """Create a researcher agent (one instance per parent)."""
+    return LlmAgent(
+        name=name,
+        model=default_model(),
+        description=DESCRIPTION,
+        instruction=RESEARCHER_INSTRUCTION + extra_instruction,
+        # bypass_multi_tools_limit: allows combining search with transfer/other tools.
+        tools=[GoogleSearchTool(bypass_multi_tools_limit=True), *extra_tools],
+        **kwargs,
+    )
+
+
+researcher_agent = create_researcher_agent()

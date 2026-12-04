@@ -6,8 +6,9 @@ import json
 import structlog
 from fastapi import WebSocket, WebSocketDisconnect
 
+from app.agent_repo.team_controls import sanitize_settings
 from app.config import DEFAULT_AGENT_ID
-from app.handlers.agent_team_handler import AgentTeamHandler
+from app.handlers.agent_team_handler import INTRO_PROMPT, AgentTeamHandler
 from app.handlers.session_handler import session_handler
 
 logger = structlog.get_logger(__name__)
@@ -28,39 +29,37 @@ class WebSocketConnectionHandler:
         """Handle the full lifecycle of a WebSocket chat connection.
 
         Protocol (JSON messages):
-          Client → Server:  {"action": "select_agent", "agent_id": "..."}
-          Client → Server:  {"action": "new_session"}
-          Client → Server:  {"action": "message", "message": "...", "files": [...]}
+          Client → Server:  {"action": "open_session", "agent_id": "...", "session_id": "..."|null}
+                            (null / unknown id = new session; old sessions are kept → tabs)
+          Client → Server:  {"action": "select_agent", "agent_id": "..."}  (its latest session)
+          Client → Server:  {"action": "new_session"}                      (new session, same agent)
+          Client → Server:  {"action": "message", "message": "...", "files": [...],
+                             "team_settings": {...}, "intro": true}   (settings, intro optional)
+          Client → Server:  {"action": "confirm", "id": "...", "confirmed": true|false,
+                             "team_settings": {...}}            (answer an approval)
           Client → Server:  {"message": "user text"}          (legacy shorthand)
-          Server → Client:  {"type": "agent_ready",  "agent_id": "...", "session_id": "..."}
+          Server → Client:  {"type": "agent_ready", "agent_id": "...", "session_id": "...",
+                             "new": bool, "title": "...", "history": [...]}
           Server → Client:  {"type": "partial|final", "author": "...", "content": "..."}
+          Server → Client:  {"type": "activity", "author": "...", "content": "..."}
+          Server → Client:  {"type": "confirm", "id": "...", "author": "...", "content": "hint"}
+          Server → Client:  {"type": "team", "agent": "...", "call_id": "...", "state": "...", ...}
+                            {"type": "plan", "steps": [...]}  {"type": "board", "author": "...", "note": "..."}
+                            (live team overview, see event_presenter)
           Server → Client:  {"type": "done"}
           Server → Client:  {"type": "error", "author": "system", "content": "..."}
+
+        The client opens a session right after connecting (its active tab, or a new
+        session of the default agent).
         """
         await ws.accept()
         connection_id = str(id(ws))
         self._active_connections[connection_id] = ws
 
-        # Each connection gets its own handler but shares the app-level
-        # session handler so agent sessions persist across reconnections.
+        # Each connection gets its own handler; the session service is shared, so
+        # sessions persist across reconnections (and restarts with a persistent backend).
         handler = AgentTeamHandler(session_handler)
-
-        try:
-            await handler.create_agent_team_runner(DEFAULT_AGENT_ID)
-        except Exception as e:
-            logger.error("Failed to initialise agent on connect", connection_id=connection_id, error=str(e))
-            try:
-                await ws.send_json({"type": "error", "author": "system", "content": f"Agent init failed: {e}"})
-            except Exception:
-                pass
-            self._active_connections.pop(connection_id, None)
-            await ws.close()
-            return
-
-        logger.info("WebSocket connected", connection_id=connection_id, agent_id=DEFAULT_AGENT_ID)
-
-        # Notify client which agent is active
-        await ws.send_json({"type": "agent_ready", "agent_id": DEFAULT_AGENT_ID, "session_id": handler.session_id})
+        logger.info("WebSocket connected", connection_id=connection_id)
 
         try:
             while True:
@@ -72,6 +71,11 @@ class WebSocketConnectionHandler:
 
                 action = data.get("action", "message")
 
+                # ── Open a session (a tab) ──────────────────────────────
+                if action == "open_session":
+                    await self._handle_open_session(ws, handler, data, connection_id)
+                    continue
+
                 # ── Agent switching ────────────────────────────────────
                 if action == "select_agent":
                     await self._handle_select_agent(ws, handler, data, connection_id)
@@ -80,6 +84,11 @@ class WebSocketConnectionHandler:
                 # ── New session ─────────────────────────────────────
                 if action == "new_session":
                     await self._handle_new_session(ws, handler, connection_id)
+                    continue
+
+                # ── Approval answer (Approve / Reject) ─────────────────
+                if action == "confirm":
+                    await self._handle_confirm(ws, handler, data, connection_id)
                     continue
 
                 # ── Chat message ───────────────────────────────────────
@@ -96,6 +105,28 @@ class WebSocketConnectionHandler:
         finally:
             self._active_connections.pop(connection_id, None)
 
+    async def _send_ready(self, ws: WebSocket, handler: AgentTeamHandler, session, is_new: bool) -> None:
+        await ws.send_json({
+            "type": "agent_ready",
+            "agent_id": handler.agent_id,
+            "session_id": handler.session_id,
+            "new": is_new,
+            "title": handler.session_title,
+            "history": [] if is_new else handler.session_history(session),
+        })
+
+    async def _handle_open_session(
+        self, ws: WebSocket, handler: AgentTeamHandler, data: dict, connection_id: str
+    ) -> None:
+        agent_id = str(data.get("agent_id") or DEFAULT_AGENT_ID).strip()
+        session_id = data.get("session_id") or None
+        try:
+            session, is_new = await handler.open_session(agent_id, session_id)
+            await self._send_ready(ws, handler, session, is_new)
+            logger.info("Session opened", connection_id=connection_id, agent_id=agent_id, new=is_new)
+        except ValueError as e:
+            await ws.send_json({"type": "error", "author": "system", "content": str(e)})
+
     async def _handle_select_agent(
         self,
         ws: WebSocket,
@@ -108,8 +139,8 @@ class WebSocketConnectionHandler:
             await ws.send_json({"type": "error", "author": "system", "content": "No agent_id provided."})
             return
         try:
-            await handler.switch_agent(agent_id)
-            await ws.send_json({"type": "agent_ready", "agent_id": agent_id, "session_id": handler.session_id})
+            session, is_new = await handler.open_latest_session(agent_id)
+            await self._send_ready(ws, handler, session, is_new)
             logger.info("Agent switched", connection_id=connection_id, agent_id=agent_id)
         except ValueError as e:
             await ws.send_json({"type": "error", "author": "system", "content": str(e)})
@@ -120,12 +151,9 @@ class WebSocketConnectionHandler:
         handler: AgentTeamHandler,
         connection_id: str,
     ) -> None:
-        try:
-            session_id = await handler.create_new_session()
-            await ws.send_json({"type": "agent_ready", "agent_id": handler.agent_id, "session_id": session_id})
-            logger.info("New session created", connection_id=connection_id, session_id=session_id)
-        except ValueError as e:
-            await ws.send_json({"type": "error", "author": "system", "content": str(e)})
+        session, is_new = await handler.open_session(handler.agent_id or DEFAULT_AGENT_ID, None)
+        await self._send_ready(ws, handler, session, is_new)
+        logger.info("New session created", connection_id=connection_id, session_id=session.id)
 
     async def _handle_message(
         self,
@@ -135,7 +163,13 @@ class WebSocketConnectionHandler:
         connection_id: str,
     ) -> None:
         user_message = data.get("message", "").strip()
+        if data.get("intro"):
+            user_message = INTRO_PROMPT
         raw_files = data.get("files", [])
+
+        if not handler.session_id:
+            # No session opened yet (e.g. an old client): start one with the default agent.
+            await handler.open_session(DEFAULT_AGENT_ID, None)
 
         if not user_message and not raw_files:
             await ws.send_json({"type": "error", "author": "system", "content": "Empty message."})
@@ -161,11 +195,39 @@ class WebSocketConnectionHandler:
         )
 
         # Stream agent events back over the WebSocket
-        async for event_data in handler.stream_agent_response(user_message, files=file_parts):
+        async for event_data in handler.stream_agent_response(
+            user_message, files=file_parts, state_delta=self._team_settings(data)
+        ):
             await ws.send_json(event_data)
 
         # Signal that the full response stream is complete
         await ws.send_json({"type": "done"})
+
+
+    async def _handle_confirm(
+        self,
+        ws: WebSocket,
+        handler: AgentTeamHandler,
+        data: dict,
+        connection_id: str,
+    ) -> None:
+        confirmation_id = str(data.get("id", "")).strip()
+        if not confirmation_id:
+            await ws.send_json({"type": "error", "author": "system", "content": "No confirmation id."})
+            return
+        confirmed = bool(data.get("confirmed"))
+        logger.info("User answered approval", connection_id=connection_id, confirmed=confirmed)
+        async for event_data in handler.stream_confirmation(
+            confirmation_id, confirmed, state_delta=self._team_settings(data)
+        ):
+            await ws.send_json(event_data)
+        await ws.send_json({"type": "done"})
+
+    @staticmethod
+    def _team_settings(data: dict) -> dict | None:
+        """Validated team control settings from the client, as a session-state delta."""
+        raw = data.get("team_settings")
+        return sanitize_settings(raw) if isinstance(raw, dict) else None
 
 
 # Singleton instance used by the WebSocket router.

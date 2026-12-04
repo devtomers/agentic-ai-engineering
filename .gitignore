@@ -209,3 +209,6 @@ __marimo__/
 # Local env copies (may contain secrets); keep the template
 .env.*
 !.env.example
+
+# Local chat sessions (SESSION_BACKEND=SQLITE)
+data/

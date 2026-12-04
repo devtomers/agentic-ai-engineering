@@ -6,12 +6,14 @@ import structlog
 
 from google.adk.apps.app import App
 from google.adk.runners import Runner
-from google.genai.types import Content, Part
+from google.adk.sessions import Session
+from google.genai.types import Content, FunctionResponse, Part
 
 from app import config
 from app.agent_repo import get_agent
 from app.handlers.agent_team_app import create_agent_app
 from app.handlers.file_parts import file_to_part
+from app.handlers.event_presenter import CONFIRMATION_CALL, present_event
 from app.handlers.session_handler import SessionHandler
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
@@ -31,68 +33,95 @@ def build_runner(agent_app: App, session_handler: SessionHandler) -> Runner:
     return Runner(**runner_kwargs)
 
 
+# Sent instead of a visible user message when a new conversation starts, so the agent
+# introduces itself. Hidden again when a session's history is replayed.
+INTRO_PROMPT = "Hello! Please introduce yourself briefly."
+_HIDDEN_PROMPTS = {INTRO_PROMPT, "Hello!"}
+TITLE_KEY = "session_title"
+
+
 class AgentTeamHandler:
+    """One per WebSocket connection: the agent and session the user is currently in.
+
+    Switching the agent or opening another session never deletes anything – the old
+    sessions stay in the session service and can be opened again (the UI's tabs).
+    """
 
     def __init__(self, session_handler: SessionHandler) -> None:
         self._session_handler = session_handler
         self.session_id: str | None = None
+        self.session_title: str = ""
         self.runner: Runner | None = None
         self.agent_id: str | None = None
+        self.app_name: str | None = None
 
-    async def create_agent_team_runner(self, agent_id: str) -> str:
-        """Set up a runner for *agent_id*, reusing any existing session."""
+    async def open_session(self, agent_id: str, session_id: str | None = None) -> tuple[Session, bool]:
+        """Make *agent_id* / *session_id* the active conversation.
+
+        ``session_id=None`` starts a new session. An unknown or deleted session id
+        also starts a new one. Returns ``(session, is_new)``.
+        """
         try:
             agent = get_agent(agent_id)
-            agent_app = create_agent_app(agent)
-
-            session = await self._session_handler.get_or_create_session(
-                app_name=agent_app.name,
-                agent_id=agent_id,
-            )
-
-            self.session_id = session.id
-            self.agent_id = agent_id
-
-            self.runner = build_runner(agent_app, self._session_handler)
-
-            logger.info(
-                "Created agent runner",
-                agent_id=agent_id,
-                session_id=self.session_id,
-            )
-
         except KeyError:
             logger.error("Unknown agent requested", agent_id=agent_id)
             raise ValueError(f"Unknown agent: {agent_id}")
-        except Exception as e:
-            logger.error(
-                "Failed to create agent runner",
-                agent_id=agent_id,
-                error=str(e),
-            )
-            raise
 
-        return self.session_id
-
-    async def switch_agent(self, agent_id: str) -> str:
-        """Switch to a different agent, resuming its existing session."""
-        logger.info("Switching agent", from_agent=self.agent_id, to_agent=agent_id)
-        return await self.create_agent_team_runner(agent_id)
-
-    async def create_new_session(self) -> str:
-        """Reset the session for the current agent and return the new session_id."""
-        if not self.agent_id:
-            raise ValueError("No agent is currently active.")
-        agent = get_agent(self.agent_id)
         agent_app = create_agent_app(agent)
-        session = await self._session_handler.reset_session(
-            app_name=agent_app.name,
-            agent_id=self.agent_id,
-        )
+        session = None
+        if session_id:
+            session = await self._session_handler.get_session(agent_app.name, session_id)
+        is_new = session is None
+        if is_new:
+            session = await self._session_handler.create_session(agent_app.name)
+
+        self.agent_id = agent_id
+        self.app_name = agent_app.name
         self.session_id = session.id
+        self.session_title = str(session.state.get(TITLE_KEY) or "")
         self.runner = build_runner(agent_app, self._session_handler)
-        logger.info("Created new session", agent_id=self.agent_id, session_id=self.session_id)
-        return self.session_id
+        logger.info("Opened session", agent_id=agent_id, session_id=session.id, new=is_new)
+        return session, is_new
+
+    async def open_latest_session(self, agent_id: str) -> tuple[Session, bool]:
+        """Open the most recent session of *agent_id*, or a new one."""
+        agent_app = create_agent_app(get_agent(agent_id))
+        session, _ = await self._session_handler.latest_or_new(agent_app.name)
+        return await self.open_session(agent_id, session.id)
+
+    @staticmethod
+    def session_history(session: Session) -> list[dict]:
+        """Replay a stored session as UI messages, so a reopened tab shows its conversation.
+
+        Uses the same ``present_event`` as the live stream, plus ``user`` messages.
+        Approval cards get ``answered``: True / False, "skipped" (the user sent a new
+        message instead of answering) or None (still open – can be answered now).
+        """
+        messages: list[dict] = []
+        answers: dict[str, bool] = {}
+        for event in session.events:
+            if event.author != "user":
+                messages.extend(m for m in present_event(event) if m["type"] != "partial")
+                continue
+            for response in event.get_function_responses():
+                if response.name == CONFIRMATION_CALL and response.id:
+                    answers[response.id] = bool((response.response or {}).get("confirmed"))
+            parts = event.content.parts if event.content and event.content.parts else []
+            text = "\n".join(p.text for p in parts if p.text).strip()
+            files = sum(1 for p in parts if p.inline_data)
+            if text in _HIDDEN_PROMPTS or (not text and not files):
+                continue
+            if files:
+                text = ("📎 " + str(files) + " file(s)\n\n" + text).strip()
+            messages.append({"type": "user", "content": text})
+        newer_user_message = False
+        for message in reversed(messages):
+            if message["type"] == "user":
+                newer_user_message = True
+            elif message["type"] == "confirm":
+                answer = answers.get(message["id"])
+                message["answered"] = answer if answer is not None else ("skipped" if newer_user_message else None)
+        return messages
 
     @staticmethod
     def _build_user_content(
@@ -130,7 +159,7 @@ class AgentTeamHandler:
         """Fetch the current session and log it in a structured way."""
         try:
             session = await self._session_handler.service.get_session(
-                app_name=f"{self.agent_id}_app",
+                app_name=self.app_name,
                 user_id=config.USER_ID,
                 session_id=self.session_id,
             )
@@ -187,38 +216,62 @@ class AgentTeamHandler:
         user_query: str,
         *,
         files: list[dict] | None = None,
+        state_delta: dict | None = None,
     ) -> AsyncGenerator[dict, None]:
-        """Stream events from the agent runner via run_async.
-
-        Yields dicts with keys: ``type`` (event kind) and ``content`` (text).
-        Only events that carry textual content are yielded to the caller.
+        """Stream UI messages for a user message (see ``event_presenter`` for the types).
 
         Args:
             user_query: The user's text message.
             files: Optional list of dicts with keys ``name``, ``mime``, ``data`` (bytes).
+            state_delta: Optional session-state updates applied with this message
+                (e.g. the team control settings from the UI).
         """
+        user_message = self._build_user_content(user_query, files)
+        if user_query and user_query not in _HIDDEN_PROMPTS and not self.session_title:
+            # The first real message names the session (shown on its tab).
+            self.session_title = user_query.strip()[:60]
+            state_delta = {**(state_delta or {}), TITLE_KEY: self.session_title}
+        async for message in self._stream(user_message, state_delta):
+            yield message
+
+    async def stream_confirmation(
+        self,
+        confirmation_id: str,
+        confirmed: bool,
+        *,
+        state_delta: dict | None = None,
+    ) -> AsyncGenerator[dict, None]:
+        """Answer a pending tool confirmation (Approve / Reject) and stream the resumed run."""
+        answer = Content(
+            role="user",
+            parts=[
+                Part(
+                    function_response=FunctionResponse(
+                        id=confirmation_id,
+                        name=CONFIRMATION_CALL,
+                        response={"confirmed": confirmed},
+                    )
+                )
+            ],
+        )
+        async for message in self._stream(answer, state_delta):
+            yield message
+
+    async def _stream(
+        self, content: Content, state_delta: dict | None
+    ) -> AsyncGenerator[dict, None]:
         if not self.runner or not self.session_id:
             raise RuntimeError("Agent team runner has not been created yet.")
-
-        user_message = self._build_user_content(user_query, files)
 
         try:
             async for event in self.runner.run_async(
                 user_id=config.USER_ID,
                 session_id=self.session_id,
-                new_message=user_message,
+                new_message=content,
+                state_delta=state_delta,
             ):
-                # Extract text from event content parts
-                if event.content and event.content.parts:
-                    text = "".join(
-                        part.text for part in event.content.parts if part.text
-                    )
-                    if text:
-                        yield {
-                            "type": "final" if event.is_final_response() else "partial",
-                            "author": event.author or "agent",
-                            "content": text,
-                        }
+                for message in present_event(event):
+                    yield message
 
         except Exception as e:
             logger.error("Streaming error", error=str(e))

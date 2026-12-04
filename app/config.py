@@ -61,6 +61,46 @@ LLM_RETRY_MAX_DELAY: float = float(os.getenv("LLM_RETRY_MAX_DELAY", "30"))
 
 
 # ---------------------------------------------------------------------------
+# Agent team controls (defaults; the UI can change them per session)
+# ---------------------------------------------------------------------------
+
+# Level 3 – dynamic planning: max worker calls the orchestrator may make per request.
+TEAM_MAX_WORKER_CALLS: int = int(os.getenv("TEAM_MAX_WORKER_CALLS", "8"))
+
+# Level 4 – dynamic team building: may the orchestrator create new specialists at runtime?
+# "off" | "ask" (user approves each one) | "auto"
+TEAM_SPAWN_MODE: str = os.getenv("TEAM_SPAWN_MODE", "ask")
+TEAM_MAX_SPAWNS: int = int(os.getenv("TEAM_MAX_SPAWNS", "2"))
+# Tools a spawned specialist may receive (comma-separated): web_search, course_docs, files
+TEAM_SPAWN_TOOLS: list[str] = [
+    t.strip() for t in os.getenv("TEAM_SPAWN_TOOLS", "web_search,course_docs").split(",") if t.strip()
+]
+
+# Level 5 – self-organizing team: may peers hand work to each other?
+# "off" | "ask" (user approves each handoff) | "auto"
+TEAM_HANDOFF_MODE: str = os.getenv("TEAM_HANDOFF_MODE", "auto")
+TEAM_MAX_HANDOFFS: int = int(os.getenv("TEAM_MAX_HANDOFFS", "6"))
+
+# External agents (A2A) – may agents send requests to agents outside this app?
+# "off" | "ask" (user approves each call – data leaves the app) | "auto"
+TEAM_EXTERNAL_MODE: str = os.getenv("TEAM_EXTERNAL_MODE", "ask")
+TEAM_MAX_EXTERNAL: int = int(os.getenv("TEAM_MAX_EXTERNAL", "2"))
+
+
+# ---------------------------------------------------------------------------
+# External A2A agents
+# ---------------------------------------------------------------------------
+
+# KARP Research by SoulDriver: multi-model fact-checks and research cards (public, no key).
+# Listed in the public A2A Registry (https://a2aregistry.org).
+KARP_AGENT_CARD_URL: str = os.getenv(
+    "KARP_AGENT_CARD_URL", "https://agents.souldriver.com.au/.well-known/agent-card.json"
+)
+# Seconds to wait for an answer (a fact-check takes 10-45 s).
+A2A_TIMEOUT: float = float(os.getenv("A2A_TIMEOUT", "120"))
+
+
+# ---------------------------------------------------------------------------
 # MCP server (Model Context Protocol) at /mcp
 # ---------------------------------------------------------------------------
 
@@ -94,9 +134,13 @@ AGENT_ENGINE_ID: str = os.getenv("AGENT_ENGINE_ID", "")
 # Region for Agent Runtime (Sessions + Memory Bank). Defaults to GOOGLE_CLOUD_LOCATION.
 MEMORY_BANK_LOCATION: str = os.getenv("MEMORY_BANK_LOCATION", GOOGLE_CLOUD_LOCATION)
 
-# Session backend: "VERTEX" for VertexAiSessionService, "IN_MEMORY" for InMemorySessionService.
-# Defaults to "IN_MEMORY" locally, "VERTEX" on Cloud Run.
-SESSION_BACKEND: str = os.getenv("SESSION_BACKEND", "VERTEX" if IS_CLOUD_RUN else "IN_MEMORY")
+# Session backend – where chat sessions are stored:
+#   "VERTEX"    VertexAiSessionService (Agent Runtime; persistent, default on Cloud Run)
+#   "SQLITE"    SqliteSessionService, a local file (persistent, default locally)
+#   "IN_MEMORY" InMemorySessionService (lost on restart)
+SESSION_BACKEND: str = os.getenv("SESSION_BACKEND", "VERTEX" if IS_CLOUD_RUN else "SQLITE").upper()
+# File for SESSION_BACKEND=SQLITE (relative to the working directory; /app/data in Docker).
+SESSION_DB_PATH: str = os.getenv("SESSION_DB_PATH", "data/sessions.db")
 
 # Agent Platform RAG Engine corpus resource name (auto-created if empty).
 # Format: projects/{project}/locations/{location}/ragCorpora/{id}

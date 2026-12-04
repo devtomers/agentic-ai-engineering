@@ -1,0 +1,224 @@
+"""User controls for dynamic agent teams.
+
+Settings live in session state (keys ``team_*``). The chat UI sends them with each
+message (``state_delta``), so changes apply to the next request. Defaults come from
+``app.config`` (env vars ``TEAM_*``).
+
+Controlled behaviour:
+  - Level 3 (dynamic planning):      max worker calls per request
+  - Level 4 (dynamic team building): spawn mode off / ask / auto, max spawns,
+                                     tools a spawned specialist may get
+  - Level 5 (self-organizing team):  handoff mode off / ask / auto, max handoffs
+  - External agents (A2A):           mode off / ask / auto, max calls per request
+                                     (a call sends data to another organisation)
+
+"ask" uses ADK's tool confirmation: the run stops, the UI shows Approve / Reject,
+and the answer resumes the run.
+"""
+
+from typing import Any
+
+from google.adk.tools import BaseTool, ToolContext
+
+from app import config
+
+MODES = ("off", "ask", "auto")
+SPAWN_TOOL_CHOICES = ("web_search", "course_docs", "files")
+
+MAX_WORKER_CALLS = "team_max_worker_calls"
+SPAWN_MODE = "team_spawn_mode"
+MAX_SPAWNS = "team_max_spawns"
+SPAWN_TOOLS = "team_spawn_tools"
+HANDOFF_MODE = "team_handoff_mode"
+MAX_HANDOFFS = "team_max_handoffs"
+EXTERNAL_MODE = "team_external_mode"
+MAX_EXTERNAL = "team_max_external"
+
+# Per-request counters ("temp:" state is not persisted between requests).
+_WORKER_CALLS_COUNT = "temp:team_worker_calls"
+_SPAWN_COUNT = "temp:team_spawns"
+_HANDOFF_COUNT = "temp:team_handoffs"
+_EXTERNAL_COUNT = "temp:team_external_calls"
+
+_LIMITS = {MAX_WORKER_CALLS: (1, 20), MAX_SPAWNS: (0, 5), MAX_HANDOFFS: (0, 15), MAX_EXTERNAL: (0, 5)}
+_MODE_SETTINGS = (SPAWN_MODE, HANDOFF_MODE, EXTERNAL_MODE)
+
+
+# ── Settings ─────────────────────────────────────────────────────────────
+
+
+def default_settings() -> dict[str, Any]:
+    return {
+        MAX_WORKER_CALLS: config.TEAM_MAX_WORKER_CALLS,
+        SPAWN_MODE: config.TEAM_SPAWN_MODE,
+        MAX_SPAWNS: config.TEAM_MAX_SPAWNS,
+        SPAWN_TOOLS: list(config.TEAM_SPAWN_TOOLS),
+        HANDOFF_MODE: config.TEAM_HANDOFF_MODE,
+        MAX_HANDOFFS: config.TEAM_MAX_HANDOFFS,
+        EXTERNAL_MODE: config.TEAM_EXTERNAL_MODE,
+        MAX_EXTERNAL: config.TEAM_MAX_EXTERNAL,
+    }
+
+
+def sanitize_settings(raw: dict | None) -> dict[str, Any]:
+    """Validate settings from a client; unknown keys are dropped, values clamped."""
+    settings = default_settings()
+    for key, value in (raw or {}).items():
+        if key in _MODE_SETTINGS and value in MODES:
+            settings[key] = value
+        elif key in _LIMITS:
+            try:
+                low, high = _LIMITS[key]
+                settings[key] = max(low, min(high, int(value)))
+            except (TypeError, ValueError):
+                pass
+        elif key == SPAWN_TOOLS and isinstance(value, list):
+            settings[key] = [t for t in value if t in SPAWN_TOOL_CHOICES]
+    return settings
+
+
+def unattended_settings() -> dict[str, Any]:
+    """Settings for callers without a human in the loop (e.g. MCP): "ask" becomes "off"."""
+    settings = default_settings()
+    for key in _MODE_SETTINGS:
+        if settings[key] == "ask":
+            settings[key] = "off"
+    return settings
+
+
+def get_setting(tool_context: ToolContext, key: str) -> Any:
+    value = tool_context.state.get(key)
+    return default_settings()[key] if value is None else value
+
+
+# ── Approval helpers ─────────────────────────────────────────────────────
+
+
+def approval_status(tool_context: ToolContext) -> str:
+    """Return "pending" (not asked yet), "approved" or "rejected"."""
+    confirmation = tool_context.tool_confirmation
+    if confirmation is None:
+        return "pending"
+    return "approved" if confirmation.confirmed else "rejected"
+
+
+def request_approval(tool_context: ToolContext, hint: str, payload: dict) -> dict:
+    """Ask the user to approve the current tool call and end the run until they answer."""
+    tool_context.request_confirmation(hint=hint, payload=payload)
+    # End the turn here – otherwise the model would continue (and guess) before approval.
+    tool_context.actions.skip_summarization = True
+    return {"status": "awaiting_user_approval", "hint": hint}
+
+
+def take_slot(tool_context: ToolContext, counter: str, limit: int) -> bool:
+    """Increment a per-request counter; False if the limit is already reached."""
+    used = tool_context.state.get(counter, 0)
+    if used >= limit:
+        return False
+    tool_context.state[counter] = used + 1
+    return True
+
+
+# ── Level 3: limit worker calls of the orchestrator ──────────────────────
+
+
+def make_worker_call_limiter(worker_names: set[str]):
+    """before_tool_callback that caps how many workers the orchestrator calls per request."""
+
+    def limit_worker_calls(tool: BaseTool, args: dict, tool_context: ToolContext) -> dict | None:
+        if tool.name not in worker_names:
+            return None
+        limit = int(get_setting(tool_context, MAX_WORKER_CALLS))
+        if take_slot(tool_context, _WORKER_CALLS_COUNT, limit):
+            return None
+        return {
+            "status": "limit_reached",
+            "message": f"Worker call limit ({limit}) reached. Answer with what you have.",
+        }
+
+    return limit_worker_calls
+
+
+# ── Level 4: spawning specialists (used by the spawn_specialist tool) ────
+
+
+def check_spawn_allowed(tool_context: ToolContext, role: str, tools: list[str]) -> dict | None:
+    """Return a tool result that blocks or pauses the spawn, or None to proceed."""
+    mode = get_setting(tool_context, SPAWN_MODE)
+    if mode == "off":
+        return {
+            "status": "disabled",
+            "message": "Creating new specialists is switched off by the user. Use existing workers.",
+        }
+    status = approval_status(tool_context)
+    if status == "rejected":
+        return {"status": "rejected_by_user", "message": "The user rejected this specialist."}
+    limit = int(get_setting(tool_context, MAX_SPAWNS))
+    if status == "pending" and tool_context.state.get(_SPAWN_COUNT, 0) >= limit:
+        return {"status": "limit_reached", "message": f"Specialist limit ({limit}) reached."}
+    if mode == "ask" and status == "pending":
+        tool_list = ", ".join(tools) or "no tools"
+        return request_approval(
+            tool_context,
+            hint=f"Create a new specialist '{role}' (tools: {tool_list})?",
+            payload={"role": role, "tools": tools},
+        )
+    tool_context.state[_SPAWN_COUNT] = tool_context.state.get(_SPAWN_COUNT, 0) + 1
+    return None
+
+
+# ── Level 5: gate handoffs between peers ─────────────────────────────────
+
+
+def gate_peer_handoff(tool: BaseTool, args: dict, tool_context: ToolContext) -> dict | None:
+    """before_tool_callback for peers: applies the handoff mode and limit to transfers."""
+    if tool.name != "transfer_to_agent":
+        return None
+    target = args.get("agent_name", "?")
+    blocked_note = "Do NOT try to hand over again – finish the task yourself and answer the user."
+    mode = get_setting(tool_context, HANDOFF_MODE)
+    if mode == "off":
+        return {"status": "handoffs_disabled", "message": f"Handoffs are switched off. {blocked_note}"}
+
+    status = approval_status(tool_context)
+    if status == "rejected":
+        return {"status": "handoff_rejected_by_user", "message": blocked_note}
+    limit = int(get_setting(tool_context, MAX_HANDOFFS))
+    if status == "pending" and tool_context.state.get(_HANDOFF_COUNT, 0) >= limit:
+        return {"status": "handoff_limit_reached", "message": f"Limit of {limit} handoffs reached. {blocked_note}"}
+    if mode == "ask" and status == "pending":
+        return request_approval(
+            tool_context,
+            hint=f"{tool_context.agent_name} wants to hand over to {target}. Allow?",
+            payload={"from": tool_context.agent_name, "to": target},
+        )
+    tool_context.state[_HANDOFF_COUNT] = tool_context.state.get(_HANDOFF_COUNT, 0) + 1
+    return None
+
+
+# ── External agents (A2A): calls that leave this app ─────────────────────
+
+
+def check_external_allowed(tool_context: ToolContext, agent_label: str, skill: str, request: str) -> dict | None:
+    """Return a tool result that blocks or pauses an external A2A call, or None to proceed."""
+    mode = get_setting(tool_context, EXTERNAL_MODE)
+    if mode == "off":
+        return {
+            "status": "external_disabled",
+            "message": "External agents are switched off by the user. Answer without them.",
+        }
+    status = approval_status(tool_context)
+    if status == "rejected":
+        return {"status": "rejected_by_user", "message": "The user did not allow sending this to the external agent."}
+    limit = int(get_setting(tool_context, MAX_EXTERNAL))
+    if status == "pending" and tool_context.state.get(_EXTERNAL_COUNT, 0) >= limit:
+        return {"status": "limit_reached", "message": f"Limit of {limit} external calls reached."}
+    if mode == "ask" and status == "pending":
+        preview = request if len(request) <= 160 else request[:157] + "..."
+        return request_approval(
+            tool_context,
+            hint=f"Send to the external agent {agent_label} ({skill}): “{preview}”? This leaves the app.",
+            payload={"agent": agent_label, "skill": skill},
+        )
+    tool_context.state[_EXTERNAL_COUNT] = tool_context.state.get(_EXTERNAL_COUNT, 0) + 1
+    return None

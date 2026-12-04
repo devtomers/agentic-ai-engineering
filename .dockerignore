@@ -44,3 +44,6 @@ build/
 deploy/
 docker-compose*.yml
 .dockerignore
+
+# Local chat sessions
+data

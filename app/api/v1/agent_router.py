@@ -1,16 +1,23 @@
 """Agent listing API – v1."""
 
 import base64
+import time
+
+import httpx
 
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.agent_repo import list_agents
+from app.agent_repo.external import EXTERNAL_AGENTS
+from app.agent_repo.team_controls import default_settings
 from app import config
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
 from app.context.rag.rag_engine_handler import rag_engine_handler
+from app.handlers.agent_team_app import app_name_for
+from app.handlers.agent_team_handler import TITLE_KEY
 from app.handlers.session_handler import session_handler
 
 agent_router = APIRouter(prefix="/api/v1", tags=["agents"])
@@ -18,19 +25,97 @@ agent_router = APIRouter(prefix="/api/v1", tags=["agents"])
 
 @agent_router.get("/agents")
 async def get_agents() -> dict:
-    """Return all registered agents and the current default."""
-    return {"agents": list_agents(), "default": config.DEFAULT_AGENT_ID}
+    """Return all registered agents, the default agent and the team control defaults."""
+    return {
+        "agents": list_agents(),
+        "default": config.DEFAULT_AGENT_ID,
+        "team_defaults": default_settings(),
+    }
+
+
+# ── External agents (A2A) ────────────────────────────────────────────────
+
+_CARD_CACHE: dict[str, tuple[float, dict]] = {}
+_CARD_TTL = 600  # seconds
+
+
+async def _fetch_card(url: str) -> dict:
+    """Fetch an agent card (cached for 10 minutes)."""
+    cached = _CARD_CACHE.get(url)
+    if cached and time.time() - cached[0] < _CARD_TTL:
+        return cached[1]
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            response = await client.get(url, headers={"Accept": "application/json"})
+            response.raise_for_status()
+            result = {"online": True, "card": response.json(), "error": None}
+    except Exception as e:
+        result = {"online": False, "card": None, "error": str(e)[:200]}
+    _CARD_CACHE[url] = (time.time(), result)
+    return result
+
+
+@agent_router.get("/external-agents")
+async def get_external_agents() -> dict:
+    """The external A2A agents this app can call, with their live agent card."""
+    agents = []
+    for agent_id, meta in EXTERNAL_AGENTS.items():
+        agents.append({
+            "id": agent_id,
+            "label": meta["label"],
+            "provider": meta["provider"],
+            "card_url": meta["card_url"],
+            "note": meta["note"],
+            **await _fetch_card(meta["card_url"]),
+        })
+    return {"agents": agents}
+
+
+# ── Sessions (the UI's tabs) ─────────────────────────────────────────────
+
+
+@agent_router.get("/sessions")
+async def get_sessions() -> dict:
+    """All conversations of the browser user, newest first, across all agents."""
+    sessions = []
+    for agent in list_agents():
+        app_name = app_name_for(agent["id"])
+        for s in await session_handler.list_sessions(app_name):
+            title = (s.state or {}).get(TITLE_KEY, "")
+            sessions.append({
+                "agent_id": agent["id"],
+                "session_id": s.id,
+                "title": title,
+                "last_update_time": s.last_update_time,
+            })
+    sessions.sort(key=lambda s: s["last_update_time"] or 0, reverse=True)
+    return {"sessions": sessions}
+
+
+@agent_router.delete("/sessions")
+async def delete_session(
+    agent_id: str = Query(..., description="Agent ID"),
+    session_id: str = Query(..., description="Session ID"),
+) -> dict:
+    """Delete one conversation for good."""
+    try:
+        await session_handler.delete_session(app_name_for(agent_id), session_id)
+        return {"status": "ok"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+# ── Artifacts ────────────────────────────────────────────────────────────
 
 
 @agent_router.get("/artifacts")
-async def get_artifacts(agent_id: str = Query(..., description="Agent ID")) -> dict:
-    """Return all artifact filenames for the given agent's current session."""
-    app_name = f"{agent_id}_app"
-    session_id = session_handler._agent_session_mapping.get(agent_id)
-    if not session_id:
-        return {"artifacts": []}
+async def get_artifacts(
+    agent_id: str = Query(..., description="Agent ID"),
+    session_id: str = Query(..., description="Session ID"),
+) -> dict:
+    """Return all artifact filenames of one session."""
     keys = await artifact_service_handler.service.list_artifact_keys(
-        app_name=app_name,
+        app_name=app_name_for(agent_id),
         user_id=config.USER_ID,
         session_id=session_id,
     )
@@ -40,16 +125,12 @@ async def get_artifacts(agent_id: str = Query(..., description="Agent ID")) -> d
 @agent_router.get("/artifacts/download")
 async def download_artifact(
     agent_id: str = Query(..., description="Agent ID"),
+    session_id: str = Query(..., description="Session ID"),
     filename: str = Query(..., description="Artifact filename"),
 ) -> Response:
     """Download a single artifact by filename."""
-    app_name = f"{agent_id}_app"
-    session_id = session_handler._agent_session_mapping.get(agent_id)
-    if not session_id:
-        return Response(content="No session found", status_code=404)
-
     part = await artifact_service_handler.service.load_artifact(
-        app_name=app_name,
+        app_name=app_name_for(agent_id),
         user_id=config.USER_ID,
         session_id=session_id,
         filename=filename,
@@ -79,7 +160,7 @@ async def get_memories(
     query: str = Query("*", description="Search query for memory facts"),
 ) -> dict:
     """Return memory facts for the given agent's user scope."""
-    app_name = f"{agent_id}_app"
+    app_name = app_name_for(agent_id)
     if memory_bank_handler.service is None:
         return {"memories": [], "error": "Memory bank not available"}
     try:

@@ -15,6 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from app import config
 from app.agent_repo import get_agent
+from app.agent_repo.team_controls import unattended_settings
 from app.handlers.agent_team_app import create_agent_app
 from app.handlers.agent_team_handler import build_runner
 from app.handlers.session_handler import session_handler
@@ -60,8 +61,12 @@ async def run_agent(agent_id: str, content: Content, conversation_id: str | None
 
     runner = build_runner(agent_app, session_handler)
     reply = ""
+    # No human can approve over MCP, so "ask" controls become "off".
     async for event in runner.run_async(
-        user_id=config.MCP_USER_ID, session_id=session.id, new_message=content
+        user_id=config.MCP_USER_ID,
+        session_id=session.id,
+        new_message=content,
+        state_delta=unattended_settings(),
     ):
         if event.is_final_response() and event.content and event.content.parts:
             text = "".join(p.text for p in event.content.parts if p.text and not p.thought)

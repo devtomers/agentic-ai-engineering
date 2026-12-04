@@ -1,6 +1,7 @@
 """FastAPI application factory."""
 
 from contextlib import AsyncExitStack, asynccontextmanager
+import hashlib
 from pathlib import Path
 
 import structlog
@@ -61,11 +62,18 @@ def create_app() -> FastAPI:
 
     # ── Serve the chat HTML page at / ──────────────────────────────────────
 
+    def _versioned(asset: str) -> str:
+        """``/static/<asset>?v=<content hash>`` – a new file gets a new URL (no stale cache)."""
+        digest = hashlib.sha256((ui_dir / asset).read_bytes()).hexdigest()[:10]
+        return f"/static/{asset}?v={digest}"
+
     @app.get("/", response_class=HTMLResponse)
     async def chat_page():
-        """Serve the single-page chat interface."""
-        html_path = ui_dir / "chat.html"
-        return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
+        """Serve the single-page chat interface (with cache-busted CSS / JS)."""
+        html = (ui_dir / "chat.html").read_text(encoding="utf-8")
+        for asset in ("css/chat.css", "js/chat.js"):
+            html = html.replace(f'"/static/{asset}"', f'"{_versioned(asset)}"')
+        return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
 
     # ── Health-check ───────────────────────────────────────────────────────
 

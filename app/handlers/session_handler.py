@@ -1,14 +1,20 @@
-"""Session handler – manages one persistent session per agent.
+"""Session handler – owns the ADK session service.
 
-Sessions are keyed by ``agent_id``.  On Cloud Run the handler uses
-``VertexAiSessionService`` so sessions survive restarts and scale-out.
-Locally it falls back to ``InMemorySessionService`` when the Agent Platform
-backend is unavailable.
+Every conversation is its own ADK session, addressed by ``(app_name, session_id)``.
+Sessions are never replaced: switching the agent or starting a new conversation
+keeps the old sessions, so the UI can show them as tabs and go back to them.
+
+Backends (``SESSION_BACKEND``):
+  - ``VERTEX``    VertexAiSessionService – Agent Runtime, persistent (default on Cloud Run)
+  - ``SQLITE``    SqliteSessionService – a local file, persistent (default locally)
+  - ``IN_MEMORY`` InMemorySessionService – lost on restart
 """
 
-import structlog
+from pathlib import Path
 
-from google.adk.sessions import InMemorySessionService, Session, VertexAiSessionService
+import structlog
+from google.adk.sessions import BaseSessionService, InMemorySessionService, Session, VertexAiSessionService
+from google.adk.sessions.sqlite_session_service import SqliteSessionService
 
 from app import config
 from app.context.agent_engine import get_agent_engine_id
@@ -16,100 +22,88 @@ from app.context.agent_engine import get_agent_engine_id
 logger = structlog.get_logger(__name__)
 
 
-def _create_session_service() -> InMemorySessionService | VertexAiSessionService:
-    """Create the session service based on ``SESSION_BACKEND`` config.
+def _create_session_service() -> BaseSessionService:
+    backend = config.SESSION_BACKEND
+    if backend == "SQLITE":
+        try:
+            path = Path(config.SESSION_DB_PATH)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            logger.info("Using SqliteSessionService", path=str(path.resolve()))
+            return SqliteSessionService(str(path))
+        except Exception:
+            logger.warning("SqliteSessionService unavailable – falling back to InMemory", exc_info=True)
+            return InMemorySessionService()
 
-    - ``"vertex"`` → VertexAiSessionService (persistent, requires Agent Runtime)
-    - ``"inmemory"`` → InMemorySessionService (fast, sessions lost on restart)
-    """
-    if config.SESSION_BACKEND != "VERTEX":
-        logger.info("Using InMemorySessionService (SESSION_BACKEND=%s)", config.SESSION_BACKEND)
-        return InMemorySessionService()
+    if backend == "VERTEX":
+        try:
+            agent_engine_id = get_agent_engine_id()
+            svc = VertexAiSessionService(
+                project=config.GOOGLE_CLOUD_PROJECT,
+                location=config.MEMORY_BANK_LOCATION,
+                agent_engine_id=agent_engine_id,
+            )
+            logger.info("Using VertexAiSessionService", agent_engine_id=agent_engine_id)
+            return svc
+        except Exception:
+            logger.warning("VertexAiSessionService unavailable – falling back to InMemory", exc_info=True)
+            return InMemorySessionService()
 
-    try:
-        agent_engine_id = get_agent_engine_id()
-        svc = VertexAiSessionService(
-            project=config.GOOGLE_CLOUD_PROJECT,
-            location=config.MEMORY_BANK_LOCATION,
-            agent_engine_id=agent_engine_id,
-        )
-        logger.info(
-            "Using VertexAiSessionService",
-            project=config.GOOGLE_CLOUD_PROJECT,
-            location=config.MEMORY_BANK_LOCATION,
-            agent_engine_id=agent_engine_id,
-        )
-        return svc
-    except Exception:
-        logger.warning(
-            "VertexAiSessionService unavailable – falling back to InMemorySessionService",
-            exc_info=True,
-        )
-        return InMemorySessionService()
+    logger.info("Using InMemorySessionService (sessions are lost on restart)")
+    return InMemorySessionService()
 
 
 class SessionHandler:
-    """Owns the ADK session service and keeps one session alive per agent.
+    """Creates, finds, lists and deletes the browser user's sessions.
 
-    A single instance of this class should be created at application startup
-    and shared across all connections / handlers.
+    A single instance is created at application startup and shared across all
+    connections, so sessions survive WebSocket reconnects (and, with a persistent
+    backend, restarts).
     """
 
     def __init__(self) -> None:
         self._service = _create_session_service()
-        self._agent_session_mapping: dict[str, str] = {}  # agent_id -> session_id
 
     @property
-    def service(self) -> InMemorySessionService | VertexAiSessionService:
+    def service(self) -> BaseSessionService:
         """The underlying ADK session service (required by ``Runner``)."""
         return self._service
 
-    async def get_or_create_session(self, app_name: str, agent_id: str) -> Session:
-        """Return the existing session for *agent_id*, or create a new one.
-
-        If a session for *agent_id* already exists in memory it is returned
-        unchanged, preserving the full conversation history.  A new session is
-        only created the first time a particular agent is used.
-        """
-        if agent_id in self._agent_session_mapping:
-            session = await self._service.get_session(
-                app_name=app_name,
-                user_id=config.USER_ID,
-                session_id=self._agent_session_mapping[agent_id],
-            )
-
-            if session is not None:
-                logger.debug(
-                    "Reusing existing session",
-                    agent_id=agent_id,
-                    session_id=session.id,
-                )
-                return session
-
-        session = await self._service.create_session(
-            app_name=app_name,
-            user_id=config.USER_ID,
-        )
-
-        self._agent_session_mapping[agent_id] = session.id
-
-        logger.info(
-            "Created new session for agent",
-            agent_id=agent_id,
-            session_id=session.id,
-        )
-
+    async def create_session(self, app_name: str) -> Session:
+        session = await self._service.create_session(app_name=app_name, user_id=config.USER_ID)
+        logger.info("Created new session", app_name=app_name, session_id=session.id)
         return session
 
-    async def reset_session(self, app_name: str, agent_id: str) -> Session:
-        """Discard the current session for *agent_id* and create a fresh one."""
-        self._agent_session_mapping.pop(agent_id, None)
-        return await self.get_or_create_session(app_name, agent_id)
+    async def get_session(self, app_name: str, session_id: str) -> Session | None:
+        try:
+            return await self._service.get_session(
+                app_name=app_name, user_id=config.USER_ID, session_id=session_id
+            )
+        except Exception:
+            logger.warning("Session lookup failed", app_name=app_name, session_id=session_id, exc_info=True)
+            return None
+
+    async def list_sessions(self, app_name: str) -> list[Session]:
+        """All sessions of *app_name*, newest first (events are usually not included)."""
+        try:
+            response = await self._service.list_sessions(app_name=app_name, user_id=config.USER_ID)
+        except Exception:
+            logger.warning("Listing sessions failed", app_name=app_name, exc_info=True)
+            return []
+        return sorted(response.sessions, key=lambda s: s.last_update_time or 0, reverse=True)
+
+    async def latest_or_new(self, app_name: str) -> tuple[Session, bool]:
+        """Return the most recent session of *app_name*, or a new one. The bool says "new"."""
+        sessions = await self.list_sessions(app_name)
+        if sessions:
+            session = await self.get_session(app_name, sessions[0].id)
+            if session is not None:
+                return session, False
+        return await self.create_session(app_name), True
+
+    async def delete_session(self, app_name: str, session_id: str) -> None:
+        await self._service.delete_session(app_name=app_name, user_id=config.USER_ID, session_id=session_id)
+        logger.info("Deleted session", app_name=app_name, session_id=session_id)
 
 
-# ---------------------------------------------------------------------------
-# Singleton – single instance shared across all connections for the entire
-# application lifetime, so agent sessions persist across WebSocket reconnections.
-# ---------------------------------------------------------------------------
-
+# Singleton – shared by all connections for the whole application lifetime.
 session_handler = SessionHandler()

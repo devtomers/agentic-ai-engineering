@@ -18,7 +18,7 @@
     </div>
     <div class="session-info">
       <span id="session-id"></span>
-      <button id="new-session-btn" onclick="requestNewSession()" title="Start a new session">New Session</button>
+      <button id="new-session-btn" onclick="newSessionTab()" title="Start a new conversation with this agent (the current one stays in its tab)">New Session</button>
     </div>
   </header>
 
@@ -41,6 +41,9 @@
         </button>
         <button class="sidebar-nav-btn" data-tab="rag" id="rag-tab-btn" onclick="switchSidebarTab('rag')" style="display:none" title="RAG Documents">
           <span class="nav-icon">🗂️</span><span class="nav-label">RAG Docs</span>
+        </button>
+        <button class="sidebar-nav-btn" data-tab="team" id="team-tab-btn" onclick="switchSidebarTab('team')" style="display:none" title="Team controls">
+          <span class="nav-icon">🎛️</span><span class="nav-label">Team</span>
         </button>
       </nav>
 
@@ -74,6 +77,60 @@
           <p class="rag-empty">No documents yet.</p>
         </div>
       </div>
+      <div class="sidebar-panel" id="panel-team" style="display:none">
+        <div class="current-agent-badge" id="team-agent-badge"></div>
+        <div class="team-controls">
+          <p class="team-help" id="team-help-apply">Changes apply to your next message.</p>
+          <p class="team-help" id="team-none" hidden>This agent works alone and has no team settings. Select a team (Study Team, Orchestrator, Peer Team) or the KARP Fact-Checker to see its controls.</p>
+
+          <section class="team-section" data-control="worker_calls">
+            <h3>Level 3 · Dynamic planning</h3>
+            <label class="team-row">Max. worker calls per request
+              <input type="number" min="1" max="20" data-setting="team_max_worker_calls" />
+            </label>
+          </section>
+
+          <section class="team-section" data-control="spawn">
+            <h3>Level 4 · Dynamic team building</h3>
+            <p class="team-help">May the orchestrator create new specialists at runtime?</p>
+            <div class="mode-switch" data-setting="team_spawn_mode">
+              <button data-mode="off">Off</button><button data-mode="ask">Ask me</button><button data-mode="auto">Auto</button>
+            </div>
+            <label class="team-row">Max. specialists per request
+              <input type="number" min="0" max="5" data-setting="team_max_spawns" />
+            </label>
+            <div class="team-row">Tools a specialist may get:</div>
+            <label class="team-check"><input type="checkbox" data-tool="web_search" /> Web search</label>
+            <label class="team-check"><input type="checkbox" data-tool="course_docs" /> Course documents</label>
+            <label class="team-check"><input type="checkbox" data-tool="files" /> Uploaded files</label>
+          </section>
+
+          <section class="team-section" data-control="handoff">
+            <h3>Level 5 · Self-organizing team</h3>
+            <p class="team-help">May peers hand work to each other?</p>
+            <div class="mode-switch" data-setting="team_handoff_mode">
+              <button data-mode="off">Off</button><button data-mode="ask">Ask me</button><button data-mode="auto">Auto</button>
+            </div>
+            <label class="team-row">Max. handoffs per request
+              <input type="number" min="0" max="15" data-setting="team_max_handoffs" />
+            </label>
+          </section>
+
+          <section class="team-section" data-control="external">
+            <h3>🌐 External agents (A2A)</h3>
+            <p class="team-help">May agents send requests to KARP, an external agent by SoulDriver? The text leaves this app.</p>
+            <div class="mode-switch" data-setting="team_external_mode">
+              <button data-mode="off">Off</button><button data-mode="ask">Ask me</button><button data-mode="auto">Auto</button>
+            </div>
+            <label class="team-row">Max. external calls per request
+              <input type="number" min="0" max="5" data-setting="team_max_external" />
+            </label>
+            <button class="link-btn" onclick="showAgentCard('karp')">Show KARP's agent card</button>
+          </section>
+
+          <button class="team-reset" onclick="resetTeamSettings()">Reset to defaults</button>
+        </div>
+      </div>
     </aside>
 
     <!-- Resize handle -->
@@ -81,6 +138,17 @@
 
     <!-- Chat area -->
     <div class="chat-main">
+      <!-- Session tabs: every conversation stays open and can be resumed -->
+      <div class="session-tabs" id="session-tabs">
+        <div class="tabs-scroll" id="tabs-scroll"></div>
+        <button class="tab-new" onclick="newSessionTab()" title="New conversation with this agent">+</button>
+        <button class="tab-close-others" id="tab-close-others" onclick="closeOtherTabs()" title="Close all other tabs (the conversations are kept, see &#128339;)" hidden>Close others</button>
+        <div class="tab-history-wrap">
+          <button class="tab-history-btn" id="tab-history-btn" onclick="toggleSessionHistory()" title="All conversations">&#128339;</button>
+          <div class="session-history" id="session-history" hidden></div>
+        </div>
+      </div>
+
       <div id="chat-container">
       </div>
 
@@ -103,16 +171,43 @@
       </div>
     </div>
 
+    <!-- Live team overview: who is doing what (only for agent teams) -->
+    <aside id="team-panel" class="team-panel" style="display:none">
+      <div class="tp-header">
+        <div class="tp-heading">
+          <span class="tp-team-icon" id="tp-team-icon"></span>
+          <div>
+            <div class="tp-title">Team at work</div>
+            <div class="tp-team-name" id="tp-team-name"></div>
+          </div>
+        </div>
+        <span class="tp-status" id="tp-status">Idle</span>
+      </div>
+      <div class="tp-stats" id="tp-stats"></div>
+      <div class="tp-scroll">
+        <div class="tp-members" id="tp-members"></div>
+        <div class="tp-section" id="tp-specialists-section" hidden>
+          <h4>✨ Created at runtime</h4>
+          <div class="tp-members" id="tp-specialists"></div>
+        </div>
+        <div class="tp-section" id="tp-plan-section" hidden>
+          <h4>📋 Plan</h4>
+          <ol class="tp-plan" id="tp-plan"></ol>
+        </div>
+        <div class="tp-section" id="tp-board-section" hidden>
+          <h4>📌 Shared board <span class="tp-count" id="tp-board-count"></span></h4>
+          <ul class="tp-board" id="tp-board"></ul>
+        </div>
+      </div>
+    </aside>
+
   </div>
 
-  <!-- New-session confirmation modal -->
-  <div id="confirm-modal" class="modal-overlay">
-    <div class="modal-box">
-      <p class="modal-message">The current session and its conversation history will be deleted. Start a new session?</p>
-      <div class="modal-actions">
-        <button id="modal-cancel" class="modal-btn modal-btn-cancel">Cancel</button>
-        <button id="modal-confirm" class="modal-btn modal-btn-confirm">New Session</button>
-      </div>
+  <!-- Agent card of an external A2A agent -->
+  <div id="card-modal" class="modal-overlay" onclick="if (event.target === this) closeAgentCard()">
+    <div class="modal-box card-box">
+      <button class="card-close" onclick="closeAgentCard()" title="Close">&times;</button>
+      <div id="card-content"></div>
     </div>
   </div>
 

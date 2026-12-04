@@ -221,6 +221,40 @@ The application will be available at **http://localhost:8000**. The chat interfa
 
 When you open the chat, the **greeting agent** welcomes you. It is the default agent: a teaching assistant for this lecture. Ask it for help with setting up and running the project, or for resources to prepare for the upcoming sessions.
 
+### 6.1 Conversations: tabs and persistent sessions
+
+Every conversation is its own ADK session, and **nothing is deleted when you switch**:
+
+- **Tabs** above the chat: one tab per conversation. **+** or **New Session** starts a new conversation with the current agent.
+- **Clicking an agent** in the sidebar goes to its open tab – or, if it has none, **resumes its last conversation** (only an agent you never used starts a new one).
+- **Closing:** **×** closes a tab, **Close others** closes all tabs except the active one. Closing only *hides* the conversation – it stays on the server and can be reopened. A conversation in which you never wrote anything is deleted when you close it.
+- **🕘 All conversations** has two lists: **Open tabs** and **Closed – kept on the server**. Click a conversation to reopen it, 🗑 deletes one for good, **Delete all closed conversations** cleans up in one go.
+- Reopening a tab replays the stored conversation: messages, status lines, approval cards and the team overview. An approval that is still open can be answered then; one you skipped by sending a new message shows as *not answered*.
+- A tab is named after your first message. A new conversation starts with a short introduction of the agent (not for the Report Writer, which would run its whole pipeline).
+
+Where sessions are stored is set by `SESSION_BACKEND`:
+
+| Value | Storage | Survives a restart? | Default |
+|---|---|---|---|
+| `SQLITE` | Local file `data/sessions.db` (`SESSION_DB_PATH`) | yes | locally |
+| `VERTEX` | Agent Runtime (`VertexAiSessionService`) | yes | on Cloud Run |
+| `IN_MEMORY` | Process memory | no | – |
+
+The open tabs are remembered in the browser (`localStorage`); the conversations themselves are on the server. The REST API offers `GET /api/v1/sessions` (all conversations) and `DELETE /api/v1/sessions?agent_id=…&session_id=…`.
+
+### 6.2 Run with Docker
+
+```bash
+docker build -t agentic-ai-engineering -f deploy/Dockerfile .
+docker run -d --name agentic-ai -p 8080:8080 --env-file .env \
+  -e GOOGLE_APPLICATION_CREDENTIALS=$HOME/.config/gcloud/application_default_credentials.json \
+  -v $HOME/.config/gcloud/application_default_credentials.json:$HOME/.config/gcloud/application_default_credentials.json:ro \
+  -v "$(pwd)/data:/app/data" \
+  agentic-ai-engineering
+```
+
+The app then runs on **http://localhost:8080**. The `data` volume keeps the SQLite sessions when the container is rebuilt; `data/` is in `.gitignore`.
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code
@@ -276,3 +310,212 @@ claude mcp add --transport http agentic-ai https://<your-service-url>/mcp \
 ```
 
 To try the tools interactively, run `npx @modelcontextprotocol/inspector` and connect to `http://localhost:8000/mcp` (transport: Streamable HTTP).
+
+## 9. Agents and Agent Teams
+
+Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) and an **external agent reached over A2A** (🌐 KARP Fact-Checker, see 9.5), the app contains four multi-agent systems. Each one shows a different level of how dynamic the collaboration is:
+
+| Level | Agent | Pattern (ADK) | Who decides what happens? |
+|---|---|---|---|
+| 1 | 📄 **Report Writer** | `SequentialAgent` → `ParallelAgent` (web + course research) → `LoopAgent` (writer ⇄ critic) → PDF | The code: always the same steps |
+| 2 | 🎓 **Study Team** | Coordinator `LlmAgent` with `sub_agents` (transfer) | The model picks *which* expert answers |
+| 3 | 🧠 **Orchestrator** | Workers as `AgentTool`s, `record_plan`, parallel calls | The model plans the steps, delegates, checks and re-plans |
+| 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | The model *creates* new specialists |
+| 5 | 🤝 **Peer Team** | Peers transfer to each other, shared board in session state | The peers decide among themselves – no boss |
+
+The sidebar buttons **🤖 Agents**, **📎 Artifacts** and **🎛️ Team** stay at the top while the agent list scrolls (Memory and RAG Docs appear for the agents that use them). The agent list has three sections: **Assistants** (single agents), **External agents · A2A** (chip `A2A`) and **Agent teams** (with a level chip `L1`–`L5`).
+
+| Agent | Sidebar | Team at work panel | 🎛️ Team controls |
+|---|---|---|---|
+| Welcome, Summarizer, Researcher, Course Expert, Tutor | Assistants | – | – |
+| 🌐 KARP Fact-Checker | External agents · A2A | `fact_checker_agent` (lead) + 🌐 KARP (`A2A remote`) | External agents |
+| 📄 Report Writer | Agent teams · L1 | 5 steps in ParallelAgent / LoopAgent / SequentialAgent boxes | – |
+| 🎓 Study Team | Agent teams · L2 | coordinator + 6 sub-agents (incl. `fact_checker`) + 🌐 KARP | External agents |
+| 🧠 Orchestrator | Agent teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
+| 🤝 Peer Team | Agent teams · L5 | entry + 6 peers (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
+
+**Seeing what the team does:** the chat shows each step (handoffs, plan, worker calls, new specialists) as a small status line. When a team is selected, the **Team at work** panel on the right shows the same live, per member:
+
+- **One card per member** with its role and state: `idle`, `working` (and what it is doing), `needs you` (waiting for your approval), `done` or `blocked`. The role chip shows the ADK mechanism: `lead` (gets the request), `sub-agent` (via `transfer_to_agent`), `AgentTool` (called like a tool, result goes back to the lead), `step` (part of a workflow agent) or `A2A remote` (an external agent of another organisation, in the box *Outside this app · via A2A* – click it to see its agent card).
+- **Level 1:** the steps are grouped in boxes for their workflow agent – `ParallelAgent` (at the same time), `LoopAgent` (max. 3 rounds), `SequentialAgent` (then).
+- **Level 3:** the orchestrator's plan; the step that is running is highlighted and finished steps get a ✓.
+- **Level 4:** a specialist created at runtime appears as a new ✨ card under *Created at runtime* (with its tools) and goes away when you send the next request.
+- **Level 5:** the shared board with the notes the peers posted.
+- **External agents:** the 🌐 KARP card turns `working` while KARP answers and `needs you` while its approval card waits.
+- **Counters** at the top: handoffs, worker calls, new specialists and external calls in this request.
+
+The members come from the agent tree itself (`app/agent_repo/team_structure.py`, sent as `members` by `/api/v1/agents`), so the panel stays correct when a team changes. The live states are `team` / `plan` / `board` messages from `app/handlers/event_presenter.py`. Workers called as `AgentTool` run inside a tool call, so the panel shows when they start and finish, but not their inner steps. The panel is hidden on narrow screens (below 820 px).
+
+**Controlling levels 3–5 and external agents:** select a team (or the KARP Fact-Checker) and open the **🎛️ Team** tab in the sidebar. It shows only the controls that apply to the selected agent:
+
+- **Level 3:** maximum number of worker calls per request.
+- **Level 4 – new specialists:** `Off` / `Ask me` / `Auto`, max. specialists per request, and which tools a specialist may get.
+- **Level 5 – peer handoffs:** `Off` / `Ask me` / `Auto` and max. handoffs per request.
+- **🌐 External agents (A2A):** `Off` / `Ask me` (default) / `Auto` and max. external calls per request – every call sends text to another organisation.
+
+With `Ask me`, the team stops and shows an approval card (**Approve** / **Reject**) in the chat. The settings are stored in your browser and sent with each message; the defaults come from the `TEAM_*` variables in `.env`. Over MCP nobody can approve, so `Ask me` is treated as `Off` there.
+
+The code lives in `app/agent_repo/` (one package per agent) and `app/agent_repo/team_controls.py` (all limits and approvals).
+
+### 9.1 How the Report Writer works (Level 1 – fixed workflow)
+
+The Report Writer is a pipeline: the **code** decides the order of the steps, and the model only fills in the content. It runs the same steps every time:
+
+```text
+SequentialAgent "report_writer"
+ ├─ 1. ParallelAgent  "report_research"     web research  ‖  course-document research
+ ├─ 2. LoopAgent      "report_write_review" writer → critic → writer → critic …  (max. 3 rounds)
+ └─ 3. PdfPublisherAgent                    saves the draft as a PDF (no LLM)
+```
+
+**What happens during a request:**
+
+1. **Reset:** a `before_agent_callback` clears the results of the previous report (`research_web`, `research_docs`, `draft`, `review`), so a new topic does not "revise" an old draft.
+2. **Research in parallel:** the researcher (Google Search) and the course expert (RAG) run *at the same time*. Each stores its result in session state via `output_key`.
+3. **Write ⇄ review loop:** the writer reads both results through the `{research_web?}` / `{research_docs?}` placeholders in its prompt and writes `draft`. The critic reads `{draft?}` and either lists improvements (→ next round, the writer revises) or calls `exit_loop` and replies "APPROVED". After at most 3 rounds the loop ends anyway.
+4. **PDF:** `PdfPublisherAgent` is a plain `BaseAgent` without a model. It turns the Markdown draft into a PDF artifact (Artifacts panel) and shows the report in the chat.
+
+**Key idea:** the agents never talk to each other. They only exchange data through **session state** (`output_key` → `{placeholder}`). There is nothing to control in the Team tab, because nothing is decided at runtime except when the critic is satisfied.
+
+**Try it:** select 📄 **Report Writer** and send a topic, e.g. *"Retrieval-Augmented Generation"*.
+
+The code: `app/agent_repo/report_agent/` (`create_report_pipeline`, `PdfPublisherAgent`, the writer and critic factories) and `app/agent_repo/tools/report_pdf.py`.
+
+### 9.2 How the Study Team works (Level 2 – dynamic routing)
+
+The Study Team is a **coordinator with members** (hub and spoke). The model decides *which* expert answers, but each expert works alone.
+
+```text
+                    study_team (coordinator)
+   ┌────────┬──────────┼─────────┬──────┬────────────┬──────────────┐
+summarizer researcher course_expert tutor fact_checker report_writer (the Level 1 pipeline)
+                                            └─ ask_karp → 🌐 KARP (external, A2A)
+```
+
+**What happens during a request:**
+
+1. **The coordinator reads the request.** It answers greetings and "what can you do?" itself. If the request is unclear, it asks one short question.
+2. **Routing:** for everything else it calls `transfer_to_agent` with the best member. ADK then hands the whole conversation to that member, and the member answers the user directly.
+3. **The member stays in charge:** the next message goes to the same member, so you can keep talking to the tutor or the summarizer.
+4. **Back to the hub:** if you ask something outside its expertise, the member transfers back to `study_team`, which routes again. Members **cannot** transfer to each other (`disallow_transfer_to_peers=True`) – that is the difference to the Peer Team.
+
+**Key idea:** routing with `sub_agents` and `transfer_to_agent`. The model picks the path, but only one agent works on a request. A whole workflow (the Report Writer) can be a member too.
+
+**Try it:** select 🎓 **Study Team** and try *"Summarize the uploaded PDF"*, then *"Quiz me on agents"*, then *"What is new in Gemini this month?"*. The chat shows a status line for each handoff.
+
+The code: `app/agent_repo/study_team/`.
+
+### 9.3 How the Orchestrator works (Level 3 – dynamic planning, Level 4 – dynamic team building)
+
+The Orchestrator is a **manager that keeps control**. Workers are not sub-agents it hands over to, but **tools** it calls (`AgentTool`). It gets each result back, so it can check it and plan again.
+
+```text
+orchestrator
+ ├─ record_plan                       writes the plan to session state
+ ├─ researcher · course_expert · summarizer · writer · critic · report_pipeline   (AgentTools)
+ ├─ spawn_specialist                  creates a new agent at runtime (Level 4)
+ └─ ask_karp                          asks 🌐 KARP, an external agent (A2A, see 9.5)
+```
+
+**What happens during a request (Level 3):**
+
+1. **Plan:** the orchestrator calls `record_plan` with 2–6 steps, each naming a worker. The chat shows the plan.
+2. **Delegate:** it calls workers as tools, each with a complete, self-contained task (workers do not see the conversation). Several calls in the same turn **run in parallel**.
+3. **Check:** it reads the results. If something is missing or contradictory, it updates the plan and delegates again.
+4. **Answer:** it combines the results into one answer, with sources.
+
+**Guardrail:** every worker call passes `limit_worker_calls` (a `before_tool_callback`). After **max. worker calls per request** (default 8, range 1–20) further calls return `limit_reached` and the orchestrator must answer with what it has.
+
+**What happens when it creates a new specialist (Level 4):**
+
+If no worker fits a step (e.g. a devil's advocate, an exam question generator, a Socratic tutor), the orchestrator calls
+`spawn_specialist(role, instruction, task, tools)`:
+
+1. **Tools are filtered:** the specialist only gets tools that are ticked in the Team tab (`web_search`, `course_docs`, `files`). Others are dropped and reported as `denied_tools`.
+2. **The policy check** (`check_spawn_allowed`) applies the Team settings:
+
+   | Setting | What happens |
+   |---|---|
+   | **Ask me** (default) | The run pauses with an approval card: *"Create a new specialist '…' (tools: …)?"* |
+   | **Auto** | The specialist is created right away. |
+   | **Off** or **Reject** | Blocked (`disabled` / `rejected_by_user`); the orchestrator re-plans with the existing workers. |
+   | **Limit reached** | Blocked (`limit_reached`). Default max. 2 specialists per request (0–5). |
+
+3. **Build and run:** a new `LlmAgent` is created with the generated instruction and the allowed tools, and runs once through `AgentTool` inside the same session (so it can see uploaded files). Its result goes back to the orchestrator like any worker result. Spawning also counts as a worker call.
+
+**Key idea:** the model does not just choose a path (Level 2) – it designs the path (Level 3) and even the team (Level 4), while the user keeps limits and approvals.
+
+**Try it:** select 🧠 **Orchestrator** and ask *"Compare what the course documents and the web say about multi-agent systems, then let the critic check it"* (Level 3, parallel calls). For Level 4, ask for a role the team does not have, e.g. *"Create 5 exam questions on RAG with a grading scheme"* or *"Play devil's advocate against multi-agent systems"*.
+
+The code: `app/agent_repo/orchestrator_agent/` (`record_plan`, `spawn_specialist`) and `make_worker_call_limiter` / `check_spawn_allowed` in `app/agent_repo/team_controls.py`.
+
+### 9.4 How the Peer Team works (Level 5 – self-organizing team)
+
+The Peer Team has no boss. Six equal peers – `researcher`, `course_expert`, `summarizer`, `writer`, `critic` and `fact_checker` (asks 🌐 KARP over A2A, see 9.5) – decide among themselves who continues, and they share their work on a **board** in the session state.
+
+**What happens during a request:**
+
+1. **New request:** a new text message clears the board (`reset_board_on_new_request`).
+2. **Entry agent:** `peer_team` does no work itself. It only hands the request to the peer best suited to start (for a plain greeting it introduces the team itself).
+3. **The peer works.** Every peer follows the same protocol (`PEER_PROTOCOL` in `peer_team/prompt.py`):
+   1. `read_board` – read the complete results of the other peers.
+   2. Do only its own part.
+   3. `post_note` – post its *complete* result (the full draft, all findings with sources, the full review). The board is the only way the others see it.
+   4. Either hand over to the best next peer with `transfer_to_agent`, or write the final answer for the user.
+4. **The handoff gate:** every `transfer_to_agent` call first goes through `gate_peer_handoff` (a `before_tool_callback` on every peer in `team_controls.py`). It applies the settings from the **🎛️ Team** tab:
+
+   | Setting | What happens |
+   |---|---|
+   | **Auto** (default) | The handoff goes through, and the handoff counter goes up by one. |
+   | **Ask me** | The run pauses and the chat shows an approval card. After **Approve**, the run resumes. The board is kept, because the resumed message is a confirmation, not new text. |
+   | **Off** or **Reject** | The handoff is blocked (`handoffs_disabled` / `handoff_rejected_by_user`), and the current peer must write the final answer itself. |
+   | **Limit reached** | The handoff is blocked the same way (`handoff_limit_reached`). By default each request allows 6 handoffs (`TEAM_MAX_HANDOFFS`, 0–15). |
+
+5. **Next peer or final answer:** the next peer starts again at step 3, until one peer decides that the request is answered.
+
+**Why it always ends:** a blocked handoff always comes with the message "do not hand over again, finish the task yourself", so the team cannot loop forever. Peers also cannot hand back to the entry agent (`disallow_transfer_to_parent=True`), and the prompt tells them to avoid ping-pong.
+
+**Example** ("Write 3 sentences on what an AI agent is, then let the critic review it", in **Ask me** mode):
+
+```text
+↪ Peer Team hands over to Writer
+📌 Writer posted to the board: # Draft: What is an AI Agent? …
+↪ Writer hands over to Critic        → ✋ Approval needed: writer wants to hand over to critic. Allow?
+📌 Critic posted to the board: ### Review of the draft …
+🧐 Critic writes the final answer: the draft plus its review
+```
+
+The code: `app/agent_repo/peer_team/` (the team and its prompts), `app/agent_repo/tools/blackboard.py` (`post_note`, `read_board`, board reset) and `gate_peer_handoff` in `app/agent_repo/team_controls.py`.
+
+### 9.5 External agent via A2A: KARP Fact-Checker
+
+**A2A (Agent2Agent)** is an open protocol for agents of *different organisations* to work together. An agent publishes an **agent card** (`/.well-known/agent-card.json`: name, provider, endpoint, skills, input/output formats, authentication); a client reads the card and sends A2A messages to the endpoint. The client never sees the remote agent's prompts, models or code.
+
+This app uses a real public A2A agent: **KARP Research by SoulDriver** (Australia), listed in the public [A2A Registry](https://a2aregistry.org). KARP lets **GPT, Gemini, Grok and Claude** each search the web and judge – an independent second opinion for teams that otherwise run only on Gemini.
+
+| KARP skill | What it does | Free beta |
+|---|---|---|
+| `fact_check` | Verdict on one claim (confirmed / disputed / unverifiable / contested), agreement (e.g. 4/4), confidence, each model's reasoning and sources. 10–45 s | 5 a day |
+| `research_cards` | Multi-model research cards on a question | 25 a day |
+| `research_coverage` | Does KARP's library cover a question? | unlimited |
+
+**Where it is used:**
+
+- 🌐 **KARP Fact-Checker** in the sidebar: a local Gemini agent (`fact_checker_agent`) that phrases the claim, asks KARP and explains the result.
+- **Study Team** and **Peer Team:** a `fact_checker` member / peer.
+- **Orchestrator:** the tool `ask_karp` directly, e.g. *"Write three sentences on RAG and have the key fact checked externally."*
+
+**What happens during a call:**
+
+1. An agent calls `ask_karp(request, skill)`.
+2. **Policy check** (`check_external_allowed`): with **Ask me** (default) the run pauses with *"Send to the external agent KARP (SoulDriver) (fact_check): “…”? This leaves the app."* – **Off** blocks it (`external_disabled`), the per-request limit (default 2) returns `limit_reached`.
+3. **A2A call:** ADK's `RemoteA2aAgent` reads the agent card, sends a JSON-RPC `message/send` with the skill in the request metadata (`{"skill": "fact_check"}`) and waits for the A2A task.
+4. KARP's structured result (an A2A data part) is turned into short text (verdict, agreement, one line per model, sources); the agent answers with it. If KARP does not answer, the tool returns `unreachable` and the agent continues without it.
+
+**Seeing it:** the chat shows *🌐 … asks the external agent KARP Research via A2A*; the Team at work panel has a 🌐 **KARP Research** card (`A2A remote`) in the box *Outside this app · via A2A*. Click it – or *Show KARP's agent card* in the 🎛️ Team tab – to see the **live agent card** (endpoint, protocol version, skills, authentication). `GET /api/v1/external-agents` returns it as JSON.
+
+**Things to know:** the request text leaves the app (to SoulDriver and from there to OpenAI, xAI, Anthropic and Google) – that is why `Ask me` is the default. The free quota counts per client address and resets at 00:00 UTC. KARP is a third-party beta service and may change or be offline. Over MCP nobody can approve, so external calls are switched off there.
+
+**Configuration** (`.env`): `TEAM_EXTERNAL_MODE` (`off` / `ask` / `auto`), `TEAM_MAX_EXTERNAL` (0–5), `KARP_AGENT_CARD_URL`, `A2A_TIMEOUT` (seconds, default 120).
+
+The code: `app/agent_repo/external/karp.py` (`ask_karp`, the `RemoteA2aAgent` per skill, result conversion), `app/agent_repo/fact_checker_agent/` and `check_external_allowed` in `app/agent_repo/team_controls.py`.
