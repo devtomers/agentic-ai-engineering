@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import structlog
-
 from google.adk.memory import VertexAiMemoryBankService
 
 from app import config

@@ -1,3 +1,3 @@
-from .agent import researcher_agent, create_researcher_agent
+from .agent import create_researcher_agent, researcher_agent
 
-__all__ = ["researcher_agent", "create_researcher_agent"]
+__all__ = ["create_researcher_agent", "researcher_agent"]

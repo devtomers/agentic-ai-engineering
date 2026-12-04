@@ -1,11 +1,9 @@
 """Handler for agent team management and orchestration."""
 
 import asyncio
-
 from collections.abc import AsyncGenerator
 
 import structlog
-
 from google.adk.apps.app import App
 from google.adk.runners import Runner
 from google.adk.sessions import Session
@@ -13,13 +11,13 @@ from google.genai.types import Content, FunctionResponse, Part
 
 from app import config
 from app.agent_repo import get_agent
-from app.handlers.agent_team_app import create_agent_app
-from app.handlers.file_parts import file_to_part
-from app.handlers.event_presenter import CONFIRMATION_CALL, present_event
-from app.handlers.inspector import inspect_event
-from app.handlers.session_handler import SessionHandler
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
+from app.handlers.agent_team_app import create_agent_app
+from app.handlers.event_presenter import CONFIRMATION_CALL, present_event
+from app.handlers.file_parts import file_to_part
+from app.handlers.inspector import inspect_event
+from app.handlers.session_handler import SessionHandler
 
 logger = structlog.get_logger(__name__)
 
@@ -228,7 +226,7 @@ class AgentTeamHandler:
         *,
         files: list[dict] | None = None,
         state_delta: dict | None = None,
-    ) -> AsyncGenerator[dict, None]:
+    ) -> AsyncGenerator[dict]:
         """Stream UI messages for a user message (see ``event_presenter`` for the types).
 
         Args:
@@ -251,7 +249,7 @@ class AgentTeamHandler:
         confirmed: bool,
         *,
         state_delta: dict | None = None,
-    ) -> AsyncGenerator[dict, None]:
+    ) -> AsyncGenerator[dict]:
         """Answer a pending tool confirmation (Approve / Reject) and stream the resumed run."""
         answer = Content(
             role="user",
@@ -270,7 +268,7 @@ class AgentTeamHandler:
 
     async def _stream(
         self, content: Content, state_delta: dict | None
-    ) -> AsyncGenerator[dict, None]:
+    ) -> AsyncGenerator[dict]:
         if not self.runner or not self.session_id:
             raise RuntimeError("Agent team runner has not been created yet.")
 

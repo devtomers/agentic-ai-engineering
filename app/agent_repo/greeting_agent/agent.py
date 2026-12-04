@@ -2,9 +2,8 @@
 
 from google.adk.agents import LlmAgent
 
-from app.agent_repo.models import default_model
 from app.agent_repo.greeting_agent.prompt import GREETING_AGENT_INSTRUCTION
-
+from app.agent_repo.models import default_model
 
 greeting_agent = LlmAgent(
     name="greeting_agent",

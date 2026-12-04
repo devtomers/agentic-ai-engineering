@@ -23,7 +23,7 @@ class Diagram:
         self.title, self.subtitle = title, subtitle
 
     # ── nodes ────────────────────────────────────────────────
-    def node(self, key, x, y, label, kind="agent", r=15, sub=None, side=False):
+    def node(self, key, x, y, label, kind="agent", r=15, sub=None, side=False, above=False):
         """kind: agent | lead | function | join | external | specialist | board"""
         self.pos[key] = (x, y, r)
         if kind == "lead":
@@ -53,6 +53,11 @@ class Diagram:
             text = f'<text x="{x + r + 8}" y="{y + 1}" font-family="{FONT}" font-size="10.5" font-weight="600" fill="{INK}">{label}</text>'
             if sub:
                 text += f'<text x="{x + r + 8}" y="{y + 13}" font-family="{MONO}" font-size="8.5" fill="{MUTED}">{sub}</text>'
+        elif label and above:
+            ly = y - r - (20 if sub else 8)
+            text = f'<text x="{x}" y="{ly}" text-anchor="middle" font-family="{FONT}" font-size="10.5" font-weight="600" fill="{INK}">{label}</text>'
+            if sub:
+                text += f'<text x="{x}" y="{ly + 12}" text-anchor="middle" font-family="{MONO}" font-size="8.5" fill="{MUTED}">{sub}</text>'
         elif label:
             ly = y + (r if kind != "board" else 13) + 13
             text = f'<text x="{x}" y="{ly}" text-anchor="middle" font-family="{FONT}" font-size="10.5" font-weight="600" fill="{INK}">{label}</text>'
@@ -79,8 +84,10 @@ class Diagram:
         )
         if label:
             lx, ly = (sx + 2 * mx + ex) / 4, (sy + 2 * my + ey) / 4
+            # label on the outer side of the curve: below a curve that bends down
+            ly = ly + 13 if my > (sy + ey) / 2 + 1 else ly - 4
             self.parts.append(
-                f'<text x="{lx:.1f}" y="{ly - 4:.1f}" text-anchor="middle" font-family="{MONO}" font-size="9" '
+                f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="middle" font-family="{MONO}" font-size="9" '
                 f'font-weight="700" fill="{color}">{label}</text>'
             )
 
@@ -129,7 +136,7 @@ def ring(cx, cy, rx, n, start=-90, ry=None):
 def report_writer():
     d = Diagram("Report Writer", "SequentialAgent → ParallelAgent → LoopAgent → PDF")
     d.box(42, 80, 76, 146, "parallel")
-    d.box(150, 104, 158, 76, "loop ×3")
+    d.box(150, 104, 158, 92, "loop ×3")
     d.node("web", 80, 108, "web", sub="research")
     d.node("course", 80, 168, "course", sub="research")
     d.node("writer", 190, 142, "writer")
@@ -157,7 +164,7 @@ def report_graph():
     d.edge("web", "join"); d.edge("course", "join")
     d.edge("join", "writer"); d.edge("writer", "critic"); d.edge("critic", "gate")
     d.edge("gate", "pdf", bend=-14, label="approved")
-    d.edge("gate", "writer", style="loop", bend=46, label="revise")
+    d.edge("gate", "writer", style="loop", bend=62, label="revise")
     d.note("Explicit nodes and edges. The gate's route picks the next node – or loops back.")
     return d
 
@@ -179,8 +186,8 @@ def study_team():
     d = Diagram("Study Team", "LlmAgent coordinator · sub_agents · transfer_to_agent")
     d.node("lead", 210, 152, "coordinator", kind="lead", r=18)
     names = ["researcher", "course expert", "tutor", "fact checker", "summarizer", "report writer"]
-    for i, (x, y) in enumerate(ring(210, 148, 128, 6, start=-60, ry=58)):
-        d.node(f"m{i}", x, y, names[i], r=12)
+    for i, (x, y) in enumerate(ring(210, 150, 128, 6, start=-60, ry=58)):
+        d.node(f"m{i}", x, y, names[i], r=12, above=y < 140)
         d.edge("lead", f"m{i}", style="flow" if i in (0, 3) else "faint", both=i in (0, 3))
     d.note("The model picks who answers. Members only hand back to the coordinator.")
     return d
@@ -188,16 +195,15 @@ def study_team():
 
 def deep_research():
     d = Diagram("Deep Research", "dynamic workflow · @node · ctx.run_node · asyncio.gather")
-    d.node("orch", 210, 86, "orchestrator", kind="function", r=15, sub="Python decides", side=True)
+    d.node("orch", 210, 104, "orchestrator", kind="function", r=15, sub="Python decides", above=True)
     d.node("plan", 60, 190, "planner", r=13)
     for i, x in enumerate((150, 165, 180)):
         d.node(f"r{i}", x, 190, "researcher ×N" if i == 1 else "", r=13)
-    d.node("gap", 270, 190, "gap check", r=13)
+    d.node("gap", 270, 190, "gap check", r=13, sub="↺ may add a round")
     d.node("syn", 360, 190, "synthesizer", r=13)
     for k in ("plan", "r1", "gap", "syn"):
         d.edge("orch", k, bend=8)
         d.edge(k, "orch", style="back", bend=8)
-    d.edge("gap", "r2", style="loop", bend=-26, label="follow-up")
     d.note("Children return their output directly. Fan-out and loops are decided at runtime.")
     return d
 
@@ -205,21 +211,21 @@ def deep_research():
 def orchestrator():
     d = Diagram("Orchestrator", "AgentTool workers · record_plan · spawn_specialist · A2A")
     d.boundary(338)
-    d.node("lead", 168, 150, "orchestrator", kind="lead", r=18, sub="plans")
+    d.node("lead", 168, 150, "orchestrator", kind="lead", r=18, sub="plans", above=True)
     names = ["researcher", "course expert", "summarizer", "writer", "critic", "pipeline"]
     pts = ring(168, 148, 118, 6, start=-60, ry=58)
     for i, (x, y) in enumerate(pts):
-        d.node(f"w{i}", x, y, names[i], r=12)
-        if i in (0, 5):
+        d.node(f"w{i}", x, y, names[i], r=12, above=y < 140)
+        if i in (2, 4):
             d.edge("lead", f"w{i}", bend=8)
             d.edge(f"w{i}", "lead", style="back", bend=8)
         else:
             d.edge("lead", f"w{i}", style="faint")
-    d.node("spec", 168, 76, "new specialist", kind="specialist", r=11, side=True)
+    d.node("spec", 300, 202, "new specialist", kind="specialist", r=11)
     d.node("karp", 384, 150, "KARP", kind="external", r=14)
     d.edge("lead", "spec", style="loop")
     d.edge("lead", "karp", style="a2a", bend=-28)
-    d.note("Workers are tools: results come back – here two in parallel, plus a runtime specialist.")
+    d.note("Workers are tools – their results come back. Plus a specialist created at runtime.")
     return d
 
 
@@ -230,11 +236,12 @@ def peer_team():
     names = ["researcher", "course expert", "summarizer", "writer", "critic", "fact checker"]
     pts = ring(222, 150, 128, 6, start=-60, ry=60)
     for i, (x, y) in enumerate(pts):
-        d.node(f"p{i}", x, y, names[i], r=11)
+        d.node(f"p{i}", x, y, names[i], r=11, above=y < 140)
         d.edge(f"p{i}", "board", style="faint")
     d.edge("entry", "p4", bend=-18)
-    d.edge("p4", "p0", bend=-22)
-    d.edge("p0", "p1", style="loop", bend=-16)
+    d.edge("p4", "p5", bend=14)
+    d.edge("p5", "p0", bend=18)
+    d.edge("p0", "p1", style="loop", bend=14)
     d.note("No boss. Each peer reads the board, adds its part and decides who continues.")
     return d
 

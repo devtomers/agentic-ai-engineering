@@ -1,7 +1,7 @@
 """FastAPI application factory."""
 
-from contextlib import AsyncExitStack, asynccontextmanager
 import hashlib
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import structlog

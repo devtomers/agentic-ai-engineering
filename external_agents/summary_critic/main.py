@@ -9,11 +9,10 @@ PUBLIC_URL must be the address clients use (e.g. https://<user>-summary-critic.h
 import os
 
 from a2a.types import AgentCapabilities, AgentCard, AgentProvider, AgentSkill
+from agent import root_agent
 from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from starlette.responses import JSONResponse
 from starlette.routing import Route
-
-from agent import root_agent
 
 PORT = int(os.getenv("PORT", "7860"))
 PUBLIC_URL = os.getenv("PUBLIC_URL", f"http://localhost:{PORT}").rstrip("/")

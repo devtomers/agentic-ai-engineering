@@ -57,8 +57,10 @@ def _compact(data: dict) -> str:
     if isinstance(summary, dict) and "verdicts" in data:  # fact_check
         lines = [
             f"Claim: {data.get('claim', '')}",
-            f"Verdict: {summary.get('verdict')} ({summary.get('agreement')} models agree, "
-            f"mean confidence {summary.get('mean_confidence')}) – {summary.get('headline', '')}",
+            (
+                f"Verdict: {summary.get('verdict')} ({summary.get('agreement')} models agree, "
+                f"mean confidence {summary.get('mean_confidence')}) – {summary.get('headline', '')}"
+            ),
         ]
         sources: list[str] = []
         for v in data.get("verdicts") or []:

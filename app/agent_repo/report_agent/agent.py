@@ -10,7 +10,13 @@ Steps exchange results through session state (output_key → {placeholders}).
 
 from collections.abc import AsyncGenerator
 
-from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
+from google.adk.agents import (
+    BaseAgent,
+    LlmAgent,
+    LoopAgent,
+    ParallelAgent,
+    SequentialAgent,
+)
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.agents.invocation_context import InvocationContext
 from google.adk.events import Event, EventActions
@@ -28,7 +34,11 @@ from app.agent_repo.report_agent.prompt import (
     WRITER_INSTRUCTION,
 )
 from app.agent_repo.researcher_agent import create_researcher_agent
-from app.agent_repo.tools.report_pdf import markdown_to_pdf, report_filename, report_title
+from app.agent_repo.tools.report_pdf import (
+    markdown_to_pdf,
+    report_filename,
+    report_title,
+)
 
 DESCRIPTION = (
     "Writes a researched report on a topic: researches web and course documents in parallel, "
@@ -62,7 +72,7 @@ class PdfPublisherAgent(BaseAgent):
 
     state_key: str = "draft"
 
-    async def _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event, None]:
+    async def _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event]:
         draft = (ctx.session.state.get(self.state_key) or "").strip()
         if not draft:
             text, delta = "No report draft was produced, so nothing was saved.", {}

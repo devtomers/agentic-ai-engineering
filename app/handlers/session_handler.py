@@ -13,7 +13,12 @@ Backends (``SESSION_BACKEND``):
 from pathlib import Path
 
 import structlog
-from google.adk.sessions import BaseSessionService, InMemorySessionService, Session, VertexAiSessionService
+from google.adk.sessions import (
+    BaseSessionService,
+    InMemorySessionService,
+    Session,
+    VertexAiSessionService,
+)
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
 
 from app import config

@@ -1,7 +1,6 @@
 """Artifact service handler – wraps ADK GcsArtifactService for the application."""
 
 import structlog
-
 from google.adk.artifacts import GcsArtifactService
 
 from app import config

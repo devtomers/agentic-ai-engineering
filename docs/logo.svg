@@ -1,9 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Agentic AI Engineering">
-  <rect width="128" height="128" rx="32" fill="#0E1A14"/>
-  <!-- an "A" made of two agents passing work up to a third -->
-  <path d="M38 92 L64 38 L90 92" fill="none" stroke="#F4F7F2" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M50 72 H78" stroke="#F4F7F2" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="64" cy="38" r="11" fill="#3DDC97"/>
-  <!-- the external agent -->
-  <circle cx="98" cy="30" r="6" fill="none" stroke="#3DDC97" stroke-width="4"/>
+  <rect width="128" height="128" rx="30" fill="#0C1611"/>
+  <!-- Two agents lean on each other and form an A; the dot between them is the work they share. -->
+  <rect x="40" y="26" width="22" height="80" rx="11" transform="rotate(19 51 66)" fill="#F1F5F2"/>
+  <rect x="66" y="26" width="22" height="80" rx="11" transform="rotate(-19 77 66)" fill="#3DDC97" stroke="#0C1611" stroke-width="5" paint-order="stroke"/>
+  <circle cx="64" cy="95" r="6.5" fill="#F1F5F2"/>
 </svg>

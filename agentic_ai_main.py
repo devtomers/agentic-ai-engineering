@@ -4,8 +4,8 @@ import os
 
 import uvicorn
 
-from app.config import configure_logging
 from app.api.fastapi_app import create_app
+from app.config import configure_logging
 
 # Configure structured logging before anything else
 configure_logging()

@@ -26,9 +26,18 @@ from pydantic import BaseModel, Field
 from app.agent_repo.course_expert_agent import create_course_expert_agent
 from app.agent_repo.models import default_model
 from app.agent_repo.report_agent.prompt import CRITIC_INSTRUCTION, WRITER_INSTRUCTION
-from app.agent_repo.report_graph.prompt import GRAPH_COURSE_RESEARCH, GRAPH_CRITIC, GRAPH_WEB_RESEARCH, GRAPH_WRITER
+from app.agent_repo.report_graph.prompt import (
+    GRAPH_COURSE_RESEARCH,
+    GRAPH_CRITIC,
+    GRAPH_WEB_RESEARCH,
+    GRAPH_WRITER,
+)
 from app.agent_repo.researcher_agent import create_researcher_agent
-from app.agent_repo.tools.report_pdf import markdown_to_pdf, report_filename, report_title
+from app.agent_repo.tools.report_pdf import (
+    markdown_to_pdf,
+    report_filename,
+    report_title,
+)
 
 MAX_ROUNDS = 3
 _STATE = "graph_report"  # session state key of this workflow's working data

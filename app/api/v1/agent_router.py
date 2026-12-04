@@ -1,19 +1,17 @@
 """Agent listing API – v1."""
 
-import base64
 import time
 
 import httpx
-
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app import config
 from app.agent_repo import get_agent, list_agents
 from app.agent_repo.external import EXTERNAL_AGENTS
-from app.agent_repo.team_structure import topology
 from app.agent_repo.team_controls import default_settings
-from app import config
+from app.agent_repo.team_structure import topology
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
 from app.context.rag.rag_engine_handler import rag_engine_handler

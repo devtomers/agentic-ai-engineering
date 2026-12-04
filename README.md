@@ -1,88 +1,59 @@
 <p align="center">
-  <img src="docs/logo.svg" width="112" alt="Agentic AI Engineering logo">
+  <img src="docs/logo.svg" width="96" alt="Agentic AI Engineering logo">
 </p>
 
 <h1 align="center">Agentic AI Engineering</h1>
 
 <p align="center">
-  <b>A study assistant that doubles as a lab for multi-agent systems.</b><br>
-  Google ADK 2 · A2A · MCP · Gemini · FastAPI · Cloud Run
+  A study assistant that shows you how agent teams work – while they work.<br>
+  <sub>Google ADK 2 · A2A · MCP · Gemini · FastAPI · Cloud Run</sub>
 </p>
 
 ---
 
-Most agent demos show you the answer. This one shows you how the answer was made.
+Ask it to summarize a document, research a topic, quiz you or write a report. Behind the chat, the same handful of agents is wired into the collaboration patterns of the FHNW course *Agentic AI Engineering* – pipelines, graphs, code-driven workflows, a coordinator, a self-organizing team and agents from other organisations over A2A. Pick a team, send a request and watch how it gets done.
 
-It is a working study assistant for the FHNW course *Agentic AI Engineering*: it summarizes your documents, researches the web, answers from the course material, quizzes you and writes reports. Underneath, the same handful of worker agents is assembled into every collaboration pattern we discuss in the lecture – from a single agent with one tool, through fixed pipelines, graphs and code-driven workflows, to a team that organizes itself and an agent run by another company. You pick a structure, send a request and watch it work.
+**Why:** on a slide every architecture looks clean. Here they solve real tasks side by side, so you can see who decides what happens next, what it costs, how predictable it is – and where you stay in control. Every view is built from the live ADK agent tree and event stream, nothing is mocked.
 
-### Why we built it this way
-
-Agent architectures are easy to draw and hard to compare. On a slide, a coordinator and a peer team look equally clean. In practice they differ in who decides what happens next, how much it costs, how predictable it is, and what you can still control. So every team here solves real tasks with the same workers, and the app makes the mechanics visible: which agent took over, which graph edge fired, what went into the session state, which call left the app, and what came back.
-
-Nothing is simulated. The panels are built from the live ADK agent tree and the event stream; if the code changes, the picture changes with it.
-
-### Agents and teams
-
-| | | How it works |
-|---|---|---|
-| **Assistants** | 👋 Welcome · 📝 Summarizer · 🔎 Researcher · 📚 Course Expert · 🧑‍🏫 Tutor | Single agents with tools: uploads, Google Search, RAG over the course documents, Memory Bank for your learning progress |
-| **External agents** | 🌐 KARP Fact-Checker | A public agent of another organisation, reached over **A2A**: GPT, Gemini, Grok and Claude each check a claim |
-| | 🧪 Summary Critic | Our own evaluation agent, published as a separate **A2A** service with its own agent card – deployable to Hugging Face |
-| **Teams** | 📄 Report Writer | Template workflow agents: parallel research → write ⇄ review loop → PDF |
-| | 🕸️ Report Graph | The same task as an explicit **graph**: function nodes, a `JoinNode`, a conditional route that loops back until the critic approves |
-| | 🧪 Summarize + Evaluate | Summarizer, then our Summary Critic judges the result over A2A |
-| | 🎓 Study Team | A coordinator routes you to the right expert |
-| | 🧬 Deep Research | A **dynamic workflow**: Python decides at runtime how many researchers run in parallel and whether a follow-up round is needed |
-| | 🧠 Orchestrator | Plans, delegates to workers in parallel, checks, re-plans – and creates new specialists at runtime when no worker fits |
-| | 🤝 Peer Team | No boss: equal peers hand work to each other and coordinate on a shared board |
-
-### Seven ways to build a team
-
-The same workers, wired differently. Solid arrows pass control or work, dashed arrows bring results back, blue leaves the app over A2A, amber marks loops and routes.
+### The teams
 
 <table>
   <tr>
-    <td><img src="docs/teams/report-writer.svg" alt="Report Writer: parallel research, write-review loop, PDF"></td>
-    <td><img src="docs/teams/report-graph.svg" alt="Report Graph: graph workflow with JoinNode and a revise route"></td>
+    <td width="50%" valign="top"><img src="docs/teams/report-writer.svg" width="420" height="270" alt="Report Writer diagram"><br><sub>Fixed pipeline: research runs in parallel, writer and critic loop up to three times, the result is saved as a PDF.</sub></td>
+    <td width="50%" valign="top"><img src="docs/teams/report-graph.svg" width="420" height="270" alt="Report Graph diagram"><br><sub>The same job as an explicit graph: a gate sends the draft back to the writer until the critic approves.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/teams/summary-evaluate.svg" alt="Summarize + Evaluate: summarizer, evaluator and the external Summary Critic"></td>
-    <td><img src="docs/teams/study-team.svg" alt="Study Team: a coordinator routes to six members"></td>
+    <td width="50%" valign="top"><img src="docs/teams/summary-evaluate.svg" width="420" height="270" alt="Summarize + Evaluate diagram"><br><sub>Summarizes your text; then an independent agent outside the app grades the summary over A2A.</sub></td>
+    <td width="50%" valign="top"><img src="docs/teams/study-team.svg" width="420" height="270" alt="Study Team diagram"><br><sub>A coordinator sends each request to the right expert, who hands back when done.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/teams/deep-research.svg" alt="Deep Research: a code-driven orchestrator runs planner, researchers, gap check and synthesizer"></td>
-    <td><img src="docs/teams/orchestrator.svg" alt="Orchestrator: workers as tools, a runtime specialist and KARP over A2A"></td>
+    <td width="50%" valign="top"><img src="docs/teams/deep-research.svg" width="420" height="270" alt="Deep Research diagram"><br><sub>Python decides at runtime: split the question, research the parts in parallel, fill gaps, answer.</sub></td>
+    <td width="50%" valign="top"><img src="docs/teams/orchestrator.svg" width="420" height="270" alt="Orchestrator diagram"><br><sub>Plans, calls workers like functions and collects their results – and adds new specialists when none fits.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/teams/peer-team.svg" alt="Peer Team: equal peers around a shared board"></td>
-    <td valign="middle"><sub>The diagrams are generated by <code>docs/teams/make_diagrams.py</code>. In the app, the <b>Team at work</b> panel draws the live version from the real agent tree, and <b>🗺 Topology</b> shows every detail.</sub></td>
+    <td width="50%" valign="top"><img src="docs/teams/peer-team.svg" width="420" height="270" alt="Peer Team diagram"><br><sub>No coordinator: peers share a board and decide among themselves who continues.</sub></td>
+    <td width="50%" valign="middle"><sub><b>How to read them</b><br>Solid arrow – control or work moves on<br>Dashed arrow – a result comes back<br>Blue – leaves the app over A2A<br>Amber – a loop or a route<br><br>In the app, the team panel draws the live version of these graphs while a request runs.</sub></td>
   </tr>
 </table>
 
-### See it work
+Plus single agents for everyday tasks – **Welcome, Summarizer, Researcher, Course Expert** (RAG on the course documents) and **Tutor** (remembers your weak topics) – and **🌐 KARP Fact-Checker**, a public agent of another company that lets GPT, Gemini, Grok and Claude check a claim.
 
-- **Live team graph** – the right panel draws the team as it runs: nodes light up, every handoff, call and A2A request becomes a numbered arrow, and results flow back to the caller.
-- **Activity** – a running log of who did what, kept for the whole conversation.
-- **🗺 Topology** – the full agent tree of any team, read from the live objects: types, models, tools, guards, graph edges, transfer targets.
-- **🔍 Inspector** – a drawer at the bottom with the raw view: every ADK event, the session state with what changed, session metadata and a timeline of agents and tool calls.
-- **Conversations as tabs** – every conversation is its own persistent session; switch agents, close tabs, come back tomorrow.
+### What you see
 
-### You set the limits
+- **Team panel** – the team as a live graph: who works, every handoff and call as a numbered arrow, results flowing back, plus a log of what each agent did.
+- **🗺 Topology** – the full agent tree of a team: types, models, tools, guards, graph edges.
+- **🔍 Inspector** – the raw view at the bottom: every ADK event, the session state and what changed, a timeline.
+- **Tabs** – every conversation is a persistent session you can come back to.
 
-Autonomy is a setting, not a given. In **🎛️ Settings** you decide per browser how far the teams may go – each with *Off*, *Ask me* or *Auto* and a limit per request:
+### What you control
 
-- how many worker calls the Orchestrator may make,
-- whether it may create new specialists, and which tools they may get,
-- whether peers may hand work to each other,
-- whether any agent may send data to an external agent.
+In **🎛️ Settings** you decide how far the teams may go – *Off*, *Ask me* or *Auto*, each with a limit per request: worker calls of the Orchestrator, new specialists (and their tools), handoffs between peers, and calls to external agents. With *Ask me*, the run pauses for your approval.
 
-With *Ask me*, the run pauses and shows an approval card; your decision appears in the team panel. Defaults come from the `TEAM_*` variables in `.env`.
+### Where it runs
 
-### Runs locally and in the cloud
+Locally (`uvicorn` or Docker, sessions in SQLite) and on Google Cloud Run (Agent Runtime sessions, Memory Bank, RAG Engine). All agents are also reachable as an **MCP server** at `/mcp`, and our own A2A agent can be deployed to Hugging Face.
 
-Locally with `uvicorn` or Docker and sessions in SQLite; on Google Cloud Run with Agent Runtime sessions, Memory Bank and RAG Engine. Every agent is also available to other tools through an **MCP server** at `/mcp`.
-
-The rest of this README is the hands-on guide: setup, configuration, and how each team works in detail (section 9).
+The guide below covers setup and configuration; section 9 explains every team in detail.
 
 ---
 
@@ -488,7 +459,9 @@ The code lives in `app/agent_repo/` (one package per agent) and `app/agent_repo/
 
 ### 9.1 How the Report Writer works (Level 1 – fixed workflow)
 
-<img src="docs/teams/report-writer.svg" width="420" alt="Report Writer diagram">
+<img src="docs/teams/report-writer.svg" width="420" height="270" alt="Report Writer diagram">
+
+<sub>Fixed pipeline: research runs in parallel, writer and critic loop up to three times, the result is saved as a PDF.</sub>
 
 The Report Writer is a pipeline: the **code** decides the order of the steps, and the model only fills in the content. It runs the same steps every time:
 
@@ -514,7 +487,9 @@ The code: `app/agent_repo/report_agent/` (`create_report_pipeline`, `PdfPublishe
 
 ### 9.2 How the Study Team works (Level 2 – dynamic routing)
 
-<img src="docs/teams/study-team.svg" width="420" alt="Study Team diagram">
+<img src="docs/teams/study-team.svg" width="420" height="270" alt="Study Team diagram">
+
+<sub>A coordinator sends each request to the right expert, who hands back when done.</sub>
 
 The Study Team is a **coordinator with members** (hub and spoke). The model decides *which* expert answers, but each expert works alone.
 
@@ -540,7 +515,9 @@ The code: `app/agent_repo/study_team/`.
 
 ### 9.3 How the Orchestrator works (Level 3 – dynamic planning, Level 4 – dynamic team building)
 
-<img src="docs/teams/orchestrator.svg" width="420" alt="Orchestrator diagram">
+<img src="docs/teams/orchestrator.svg" width="420" height="270" alt="Orchestrator diagram">
+
+<sub>Plans, calls workers like functions and collects their results – and adds new specialists when none fits.</sub>
 
 The Orchestrator is a **manager that keeps control**. Workers are not sub-agents it hands over to, but **tools** it calls (`AgentTool`). It gets each result back, so it can check it and plan again.
 
@@ -586,7 +563,9 @@ The code: `app/agent_repo/orchestrator_agent/` (`record_plan`, `spawn_specialist
 
 ### 9.4 How the Peer Team works (Level 5 – self-organizing team)
 
-<img src="docs/teams/peer-team.svg" width="420" alt="Peer Team diagram">
+<img src="docs/teams/peer-team.svg" width="420" height="270" alt="Peer Team diagram">
+
+<sub>No coordinator: peers share a board and decide among themselves who continues.</sub>
 
 The Peer Team has no boss. Six equal peers – `researcher`, `course_expert`, `summarizer`, `writer`, `critic` and `fact_checker` (asks 🌐 KARP over A2A, see 9.5) – decide among themselves who continues, and they share their work on a **board** in the session state.
 
@@ -659,7 +638,9 @@ The code: `app/agent_repo/external/karp.py` (`ask_karp`, the `RemoteA2aAgent` pe
 
 ### 9.6 How the Report Graph works (graph-based workflow)
 
-<img src="docs/teams/report-graph.svg" width="420" alt="Report Graph diagram">
+<img src="docs/teams/report-graph.svg" width="420" height="270" alt="Report Graph diagram">
+
+<sub>The same job as an explicit graph: a gate sends the draft back to the writer until the critic approves.</sub>
 
 The same task as the Report Writer, but defined as an explicit **directed graph** with the ADK 2 `Workflow` class (`app/agent_repo/report_graph/`):
 
@@ -679,7 +660,9 @@ In the chat, function nodes and structured outputs appear as status lines (*🧐
 
 ### 9.7 Summarize + Evaluate: our own external agent via A2A
 
-<img src="docs/teams/summary-evaluate.svg" width="420" alt="Summarize + Evaluate diagram">
+<img src="docs/teams/summary-evaluate.svg" width="420" height="270" alt="Summarize + Evaluate diagram">
+
+<sub>Summarizes your text; then an independent agent outside the app grades the summary over A2A.</sub>
 
 The lecture exercise *"implement an evaluation/critique agent for your summarizer agent as external agent … add it as evaluation after the summarizer"*:
 
@@ -691,7 +674,9 @@ The lecture exercise *"implement an evaluation/critique agent for your summarize
 
 ### 9.8 How Deep Research works (dynamic workflow)
 
-<img src="docs/teams/deep-research.svg" width="420" alt="Deep Research diagram">
+<img src="docs/teams/deep-research.svg" width="420" height="270" alt="Deep Research diagram">
+
+<sub>Python decides at runtime: split the question, research the parts in parallel, fill gaps, answer.</sub>
 
 The control flow is **plain Python** instead of graph edges (`app/agent_repo/deep_research/`). One orchestrator node (`@node(rerun_on_resume=True)`) runs child nodes with `await ctx.run_node(...)`:
 

@@ -19,8 +19,15 @@ from app.agent_repo import team_controls as tc
 from app.agent_repo.course_expert_agent import create_course_expert_agent
 from app.agent_repo.external import ask_karp
 from app.agent_repo.models import default_model
-from app.agent_repo.orchestrator_agent.prompt import ORCHESTRATOR_INSTRUCTION, SPECIALIST_SUFFIX
-from app.agent_repo.report_agent import create_critic_agent, create_report_pipeline, create_writer_agent
+from app.agent_repo.orchestrator_agent.prompt import (
+    ORCHESTRATOR_INSTRUCTION,
+    SPECIALIST_SUFFIX,
+)
+from app.agent_repo.report_agent import (
+    create_critic_agent,
+    create_report_pipeline,
+    create_writer_agent,
+)
 from app.agent_repo.researcher_agent import create_researcher_agent
 from app.agent_repo.summarizer_agent import create_summarizer_agent
 from app.agent_repo.tools import search_course_documents

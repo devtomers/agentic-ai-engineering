@@ -18,7 +18,13 @@ Each member is a dict:
 Specialists created at runtime (Level 4) are not part of the tree; the UI adds them live.
 """
 
-from google.adk.agents import BaseAgent, LlmAgent, LoopAgent, ParallelAgent, SequentialAgent
+from google.adk.agents import (
+    BaseAgent,
+    LlmAgent,
+    LoopAgent,
+    ParallelAgent,
+    SequentialAgent,
+)
 from google.adk.tools import AgentTool
 
 from app.agent_repo.external import EXTERNAL_AGENTS
