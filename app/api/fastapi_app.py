@@ -83,6 +83,6 @@ def create_app() -> FastAPI:
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon():
-        return Response(status_code=204)
+        return Response(content=(ui_dir / "logo.svg").read_bytes(), media_type="image/svg+xml")
 
     return app

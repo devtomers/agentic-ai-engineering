@@ -1,59 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Agentic AI Engineering logo: a coordinator with four agents and an external agent">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0b1220"/>
-      <stop offset="1" stop-color="#14263d"/>
-    </linearGradient>
-    <radialGradient id="core" cx="0.35" cy="0.3" r="0.8">
-      <stop offset="0" stop-color="#a7f3c7"/>
-      <stop offset="0.55" stop-color="#34d399"/>
-      <stop offset="1" stop-color="#059669"/>
-    </radialGradient>
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="3" result="b"/>
-      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-    <marker id="tip" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
-      <path d="M0,0 L10,5 L0,10 z" fill="#6ee7a0"/>
-    </marker>
-    <marker id="tipBack" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
-      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
-    </marker>
-  </defs>
-
-  <!-- tile -->
-  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bg)"/>
-  <rect x="4.75" y="4.75" width="118.5" height="118.5" rx="29.25" fill="none" stroke="#6ee7a0" stroke-opacity="0.14" stroke-width="1.5"/>
-
-  <!-- orbit -->
-  <circle cx="64" cy="66" r="31" fill="none" stroke="#6ee7a0" stroke-opacity="0.16" stroke-width="1.5"/>
-
-  <!-- spokes: coordinator to its team -->
-  <g stroke="#34d399" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round">
-    <line x1="64" y1="66" x2="42" y2="44"/>
-    <line x1="64" y1="66" x2="86" y2="44"/>
-    <line x1="64" y1="66" x2="86" y2="88"/>
-    <line x1="64" y1="66" x2="42" y2="88"/>
-  </g>
-
-  <!-- a call and its result coming back -->
-  <path d="M50 36 Q64 27 77 35" fill="none" stroke="#6ee7a0" stroke-width="2.5" stroke-linecap="round" marker-end="url(#tip)"/>
-  <path d="M80 52 Q64 46 51 51" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round" marker-end="url(#tipBack)"/>
-
-  <!-- external agent outside the boundary (A2A) -->
-  <path d="M92 39 L106 24" stroke="#38bdf8" stroke-width="2" stroke-dasharray="2.5 3" stroke-linecap="round"/>
-  <circle cx="110" cy="20" r="7" fill="#0b1220" stroke="#38bdf8" stroke-width="2.5"/>
-  <circle cx="110" cy="20" r="2.4" fill="#38bdf8"/>
-
-  <!-- team members -->
-  <g stroke-width="3">
-    <circle cx="42" cy="44" r="7" fill="#0f1b2d" stroke="#6ee7a0"/>
-    <circle cx="86" cy="44" r="7" fill="#6ee7a0" stroke="#6ee7a0" filter="url(#glow)"/>
-    <circle cx="86" cy="88" r="7" fill="#0f1b2d" stroke="#6ee7a0"/>
-    <circle cx="42" cy="88" r="7" fill="#0f1b2d" stroke="#6ee7a0" stroke-opacity="0.6"/>
-  </g>
-
-  <!-- coordinator -->
-  <circle cx="64" cy="66" r="13" fill="url(#core)" filter="url(#glow)"/>
-  <circle cx="64" cy="66" r="4.2" fill="#0b1220"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Agentic AI Engineering">
+  <rect width="128" height="128" rx="32" fill="#0E1A14"/>
+  <!-- an "A" made of two agents passing work up to a third -->
+  <path d="M38 92 L64 38 L90 92" fill="none" stroke="#F4F7F2" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M50 72 H78" stroke="#F4F7F2" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="64" cy="38" r="11" fill="#3DDC97"/>
+  <!-- the external agent -->
+  <circle cx="98" cy="30" r="6" fill="none" stroke="#3DDC97" stroke-width="4"/>
 </svg>
