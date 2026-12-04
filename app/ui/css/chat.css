@@ -1586,3 +1586,20 @@ header .status .dot.connected { background: #22c55e; }
   cursor: pointer;
 }
 .sh-bulk:hover { background: #fee2e2; }
+
+/* Settings: highlight the sections the selected agent uses */
+.team-section.applies { border-color: var(--primary); box-shadow: inset 3px 0 0 var(--primary); }
+.team-section.inactive { opacity: 0.6; }
+.team-section.inactive:hover { opacity: 1; }
+.team-usedby { font-size: 0.72rem; color: var(--muted); margin: -2px 0 6px; line-height: 1.35; }
+.team-section.applies .team-usedby { color: var(--primary-hover); font-weight: 600; }
+.team-note {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.team-note[hidden] { display: none; }

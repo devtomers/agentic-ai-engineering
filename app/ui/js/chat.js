@@ -156,14 +156,30 @@ function highlightAgent(agentId) {
   }
 
   // Show / hide Team controls tab and its sections based on agent capabilities
+  // Settings: every control is shown; the ones the selected agent uses are highlighted.
   var controls = (agentMeta && agentMeta.team_controls) || [];
   teamTabBtn.style.display = "";
   document.getElementById("team-none").hidden = controls.length > 0;
-  document.getElementById("team-help-apply").hidden = controls.length === 0;
-  document.querySelector(".team-reset").hidden = controls.length === 0;
   document.querySelectorAll(".team-section").forEach(function (sec) {
-    sec.style.display = controls.indexOf(sec.dataset.control) >= 0 ? "" : "none";
+    var applies = controls.indexOf(sec.dataset.control) >= 0;
+    sec.classList.toggle("applies", applies);
+    sec.classList.toggle("inactive", !applies);
+    var users = agents.filter(function (a) { return (a.team_controls || []).indexOf(sec.dataset.control) >= 0; })
+      .map(function (a) { return a.icon + " " + a.label; });
+    var usedBy = sec.querySelector(".team-usedby");
+    if (!usedBy) {
+      usedBy = document.createElement("p");
+      usedBy.className = "team-usedby";
+      sec.insertBefore(usedBy, sec.children[1] || null);
+    }
+    usedBy.textContent = (applies ? "\u2714 Used by this agent \u00B7 " : "Used by: ") + users.join(", ");
   });
+  // Selected agent's settings first.
+  var controlsBox = document.querySelector(".team-controls");
+  var resetBtn = controlsBox.querySelector(".team-reset");
+  Array.from(controlsBox.querySelectorAll(".team-section"))
+    .sort(function (a, b) { return (b.classList.contains("applies") ? 1 : 0) - (a.classList.contains("applies") ? 1 : 0); })
+    .forEach(function (sec) { controlsBox.insertBefore(sec, resetBtn); });
 
   // Update current-agent badges in Artifacts / Memory / RAG panels
   var badgeHtml = agentMeta

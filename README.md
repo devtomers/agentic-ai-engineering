@@ -346,7 +346,7 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 
 The members come from the agent tree itself (`app/agent_repo/team_structure.py`, sent as `members` by `/api/v1/agents`), so the panel stays correct when a team changes. The live states are `team` / `plan` / `board` messages from `app/handlers/event_presenter.py`. Workers called as `AgentTool` run inside a tool call, so the panel shows when they start and finish, but not their inner steps. The panel is hidden on narrow screens (below 820 px).
 
-**Controlling levels 3–5 and external agents:** select a team in 👥 Teams (or the KARP Fact-Checker in 🤖 Agents) and open **🎛️ Settings** in the sidebar. It shows only the controls that apply to the selected agent:
+**Controlling levels 3–5 and external agents:** select a team in 👥 Teams (or the KARP Fact-Checker in 🤖 Agents) and open **🎛️ Settings** in the sidebar. It always lists every control; each box says which agents use it, and the boxes of the selected agent come first and are highlighted (the others are dimmed but can still be changed):
 
 - **Level 3:** maximum number of worker calls per request.
 - **Level 4 – new specialists:** `Off` / `Ask me` / `Auto`, max. specialists per request, and which tools a specialist may get.
