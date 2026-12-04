@@ -1,4 +1,69 @@
-# Agentic AI Engineering
+<p align="center">
+  <img src="docs/logo.svg" width="112" alt="Agentic AI Engineering logo">
+</p>
+
+<h1 align="center">Agentic AI Engineering</h1>
+
+<p align="center">
+  <b>A study assistant that doubles as a lab for multi-agent systems.</b><br>
+  Google ADK 2 · A2A · MCP · Gemini · FastAPI · Cloud Run
+</p>
+
+---
+
+Most agent demos show you the answer. This one shows you how the answer was made.
+
+It is a working study assistant for the FHNW course *Agentic AI Engineering*: it summarizes your documents, researches the web, answers from the course material, quizzes you and writes reports. Underneath, the same handful of worker agents is assembled into every collaboration pattern we discuss in the lecture – from a single agent with one tool, through fixed pipelines, graphs and code-driven workflows, to a team that organizes itself and an agent run by another company. You pick a structure, send a request and watch it work.
+
+### Why we built it this way
+
+Agent architectures are easy to draw and hard to compare. On a slide, a coordinator and a peer team look equally clean. In practice they differ in who decides what happens next, how much it costs, how predictable it is, and what you can still control. So every team here solves real tasks with the same workers, and the app makes the mechanics visible: which agent took over, which graph edge fired, what went into the session state, which call left the app, and what came back.
+
+Nothing is simulated. The panels are built from the live ADK agent tree and the event stream; if the code changes, the picture changes with it.
+
+### Agents and teams
+
+| | | How it works |
+|---|---|---|
+| **Assistants** | 👋 Welcome · 📝 Summarizer · 🔎 Researcher · 📚 Course Expert · 🧑‍🏫 Tutor | Single agents with tools: uploads, Google Search, RAG over the course documents, Memory Bank for your learning progress |
+| **External agents** | 🌐 KARP Fact-Checker | A public agent of another organisation, reached over **A2A**: GPT, Gemini, Grok and Claude each check a claim |
+| | 🧪 Summary Critic | Our own evaluation agent, published as a separate **A2A** service with its own agent card – deployable to Hugging Face |
+| **Teams** | 📄 Report Writer | Template workflow agents: parallel research → write ⇄ review loop → PDF |
+| | 🕸️ Report Graph | The same task as an explicit **graph**: function nodes, a `JoinNode`, a conditional route that loops back until the critic approves |
+| | 🧪 Summarize + Evaluate | Summarizer, then our Summary Critic judges the result over A2A |
+| | 🎓 Study Team | A coordinator routes you to the right expert |
+| | 🧬 Deep Research | A **dynamic workflow**: Python decides at runtime how many researchers run in parallel and whether a follow-up round is needed |
+| | 🧠 Orchestrator | Plans, delegates to workers in parallel, checks, re-plans – and creates new specialists at runtime when no worker fits |
+| | 🤝 Peer Team | No boss: equal peers hand work to each other and coordinate on a shared board |
+
+### See it work
+
+- **Live team graph** – the right panel draws the team as it runs: nodes light up, every handoff, call and A2A request becomes a numbered arrow, and results flow back to the caller.
+- **Activity** – a running log of who did what, kept for the whole conversation.
+- **🗺 Topology** – the full agent tree of any team, read from the live objects: types, models, tools, guards, graph edges, transfer targets.
+- **🔍 Inspector** – a drawer at the bottom with the raw view: every ADK event, the session state with what changed, session metadata and a timeline of agents and tool calls.
+- **Conversations as tabs** – every conversation is its own persistent session; switch agents, close tabs, come back tomorrow.
+
+### You set the limits
+
+Autonomy is a setting, not a given. In **🎛️ Settings** you decide per browser how far the teams may go – each with *Off*, *Ask me* or *Auto* and a limit per request:
+
+- how many worker calls the Orchestrator may make,
+- whether it may create new specialists, and which tools they may get,
+- whether peers may hand work to each other,
+- whether any agent may send data to an external agent.
+
+With *Ask me*, the run pauses and shows an approval card; your decision appears in the team panel. Defaults come from the `TEAM_*` variables in `.env`.
+
+### Runs locally and in the cloud
+
+Locally with `uvicorn` or Docker and sessions in SQLite; on Google Cloud Run with Agent Runtime sessions, Memory Bank and RAG Engine. Every agent is also available to other tools through an **MCP server** at `/mcp`.
+
+The rest of this README is the hands-on guide: setup, configuration, and how each team works in detail (section 9).
+
+---
+
+## Getting started
 
 This guide walks you through setting up a GCP account, the Google Cloud CLI, and the agentic AI application that we will extend throughout the lecture. Follow all steps in order. By the end you will have the application running locally — a greeting agent will be ready to answer your questions and help you prepare for the upcoming sessions.
 
