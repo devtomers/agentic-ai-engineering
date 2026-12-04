@@ -32,7 +32,7 @@ Ask it to summarize a document, research a topic, quiz you or write a report. Be
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/teams/peer-team.svg" width="420" height="270" alt="Peer Team diagram"><br><sub>No coordinator: peers share a board and decide among themselves who continues.</sub></td>
-    <td width="50%" valign="middle"><sub><b>How to read them</b><br>Solid arrow – control or work moves on<br>Dashed arrow – a result comes back<br>Blue – leaves the app over A2A<br>Amber – a loop or a route<br><br>In the app, the team panel draws the live version of these graphs while a request runs.</sub></td>
+    <td width="50%" valign="middle"><sub><b>How to read them</b><br>Solid arrow – control or work moves on<br>Dashed arrow – a result comes back<br>Blue – leaves the app over A2A<br>Amber – a loop, a route or an agent created at runtime<br><br>In the app, the team panel draws the live version of these graphs while a request runs.</sub></td>
   </tr>
 </table>
 
@@ -419,9 +419,9 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 |---|---|---|---|
 | Welcome, Summarizer, Researcher, Course Expert, Tutor | 🤖 Agents · Assistants | – | – |
 | 🌐 KARP Fact-Checker | 🤖 Agents · External agents | `fact_checker_agent` (lead) + 🌐 KARP (`A2A remote`) | External agents |
-| 📄 Report Writer | 👥 Teams · L1 | 5 steps in ParallelAgent / LoopAgent / SequentialAgent boxes | – |
+| 📄 Report Writer | 👥 Teams · L1 | its graph from START: the two research steps in a *parallel* box, writer → critic in a *loop* box with the `repeat (max. 3)` back edge, then the publisher | – |
 | 🕸️ Report Graph | 👥 Teams · L1 | the real graph: START, agent ○ / function □ / JoinNode ◇ nodes, edges with routes, the `revise` cycle | – |
-| 🧪 Summarize + Evaluate | 👥 Teams · L1 | Summarizer → Summary Evaluator + 🧪 Summary Critic (`A2A remote`) | External agents |
+| 🧪 Summarize + Evaluate | 👥 Teams · L1 | START → Summarizer → Summary Evaluator, and 🧪 Summary Critic (`A2A remote`) below, outside the app | External agents |
 | 🧬 Deep Research | 👥 Teams · L3 | orchestrator node → its `ctx.run_node` children (dashed): planner, researcher, gap_checker, synthesizer | – |
 | 🎓 Study Team | 👥 Teams · L2 | coordinator + 6 sub-agents (incl. `fact_checker`) + 🌐 KARP | External agents |
 | 🧠 Orchestrator | 👥 Teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
@@ -429,7 +429,7 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 
 **Seeing what the team does:** the chat shows each step (handoffs, plan, worker calls, new specialists, external calls) as a small status line. When a team (or the KARP Fact-Checker) is selected, the **Team at work** panel on the right shows it live as a **topology graph**:
 
-- **Layout:** teams with a lead are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring next to the agent that calls them. The Report Writer (Level 1) is drawn as a top-down pipeline: `⇉ parallel` → `🔁 loop ×3` → `→ step`.
+- **Layout:** teams with a lead (Study Team, Orchestrator, Peer Team, KARP Fact-Checker) are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring. **Workflows** (Report Writer, Report Graph, Summarize + Evaluate, Deep Research) are drawn as their real graph from **START**, top-down: for graph-based workflows the edges come from the `Workflow`, for `SequentialAgent` / `ParallelAgent` / `LoopAgent` pipelines from their structure (order, parallel branches, the loop's back edge). Parallel and loop steps sit in dashed boxes, back edges of loops and routes are amber arcs with their label (`repeat (max. 3)`, `revise`).
 - **Live states:** a node pulses green while it works, amber while it waits for your approval, gets a ✓ when done and turns red when blocked; idle nodes are faded. Hover a node for its role and what it is doing, click 🌐 KARP for its agent card.
 - **What happened:** every handoff (green), call / run of a worker or child node (violet), new specialist (orange), external A2A call (blue) and graph edge (teal) of the current request is drawn as a numbered arrow; the newest one is animated. When a **called** agent finishes – an AgentTool worker, a `ctx.run_node` child, an external A2A agent or a specialist – a dashed grey arrow **↩ result back** goes to its caller (red dotted if it was blocked). A **handoff** has no automatic way back, because control moves to the other agent; you only see an arrow back when that agent hands over again. Repeated arrows between the same two agents are drawn once with a counter (e.g. `5×`); a legend under the graph explains the arrow types. A specialist created at runtime appears as a new ✨ node and goes away when you send the next request.
 - **🕘 Activity:** under the graph, everything the agents did in this conversation – newest on top, grouped by request (*Introduction*, *Request 1 · “…”*, …), with time, agent and what it did (took over, delegated, asked KARP, posted to the board, finished, needs you, your decision). Past requests stay in the list and it is rebuilt when you reopen the tab; the agent that is working right now is highlighted.

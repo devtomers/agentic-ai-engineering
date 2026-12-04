@@ -2025,3 +2025,8 @@ header .status .dot.connected { background: #22c55e; }
 .tp-legend-line.flow-graph { border-color: #0d9488; }
 .tp-legend-line.flow-return { border-color: #64748b; border-top-style: dashed; }
 .tp-legend-line.flow-return-blocked { border-color: #dc2626; border-top-style: dotted; }
+
+/* Parallel / loop boxes of prebuilt workflow agents in the live graph */
+.tp-box { fill: none; stroke: #94a3b8; stroke-opacity: 0.55; stroke-dasharray: 4 4; }
+.tp-box-loop { stroke: #f59e0b; stroke-opacity: 0.6; }
+.tp-box-label { font-size: 8px; fill: var(--muted); font-family: "SF Mono", "Fira Code", monospace; }

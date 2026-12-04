@@ -4,7 +4,7 @@
 
 One small, consistent drawing per team: nodes, edges and what flows where.
 Style follows the logo: dark tile, mint = control flow, dashed = result back,
-blue = A2A (another service), amber = loops and routes.
+blue = A2A (another service), amber = loops, routes and agents created at runtime.
 """
 
 from pathlib import Path
@@ -143,8 +143,8 @@ def report_writer():
     d.node("critic", 270, 142, "critic", sub="exit_loop")
     d.node("pdf", 360, 142, "publisher", kind="function", sub="PDF")
     d.edge("web", "writer"); d.edge("course", "writer")
-    d.edge("writer", "critic", style="loop", bend=-14)
-    d.edge("critic", "writer", style="loop", bend=-14)
+    d.edge("writer", "critic")
+    d.edge("critic", "writer", style="loop", bend=-26, label="repeat")
     d.edge("critic", "pdf")
     d.note("The code fixes the order. Steps share results through session state.")
     return d
@@ -241,7 +241,7 @@ def peer_team():
     d.edge("entry", "p4", bend=-18)
     d.edge("p4", "p5", bend=14)
     d.edge("p5", "p0", bend=18)
-    d.edge("p0", "p1", style="loop", bend=14)
+    d.edge("p0", "p1", bend=14)
     d.note("No boss. Each peer reads the board, adds its part and decides who continues.")
     return d
 

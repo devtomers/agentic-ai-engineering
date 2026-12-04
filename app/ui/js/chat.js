@@ -784,24 +784,32 @@ function handleTeamUpdate(data) {
   // A new run of a graph node (not the next event of a run that is still going):
   var newRun = member.state !== "working" && member.state !== "waiting";
   if (team.graph && newRun && (data.state === "working" || data.state === "done")) {
-    // A graph node starts: the arrow comes from the predecessor that finished most recently.
-    var preds = team.graph.filter(function (e) { return e.to === member.name; }).map(function (e) { return e; });
-    var best = null;
+    // A graph node starts. Its input comes from every predecessor that finished since this
+    // node's last run (e.g. both parallel branches into a join / the writer) – in a loop
+    // that is only the step that looped back. ctx.run_node children come from their orchestrator.
+    var preds = team.graph.filter(function (e) { return e.to === member.name; });
+    var dyn = null, fresh = [], latest = null;
     preds.forEach(function (e) {
       var from = e.from === "START" ? null : findTeamMember(e.from);
       if (!from) return;
       if (e.dynamic) {
-        // ctx.run_node(): the orchestrator is running while its children run
-        best = { m: from, e: e };
+        dyn = { m: from, e: e };
         if (from.state !== "working") { from.state = "working"; from.detail = "orchestrates (ctx.run_node)"; }
         return;
       }
-      if (from.updatedAt && (!best || (!best.e.dynamic && from.updatedAt > best.m.updatedAt))) best = { m: from, e: e };
+      if (!from.updatedAt || from.state === "idle") return;
+      if (from.updatedAt > (member.lastRunAt || 0)) fresh.push({ m: from, e: e });
+      if (!latest || from.updatedAt > latest.m.updatedAt) latest = { m: from, e: e };
     });
-    if (best) {
-      team.flows.push({ from: best.m.name, to: member.name, kind: best.e.dynamic ? "delegate" : "graph", route: best.e.route });
-      if (best.e.dynamic) member.calledBy = best.m.name;  // the child returns its output to the orchestrator
+    if (dyn) {
+      team.flows.push({ from: dyn.m.name, to: member.name, kind: "delegate" });
+      member.calledBy = dyn.m.name;  // the child returns its output to the orchestrator
+    } else {
+      (fresh.length ? fresh : latest ? [latest] : []).forEach(function (p) {
+        team.flows.push({ from: p.m.name, to: member.name, kind: "graph", route: p.e.route });
+      });
     }
+    member.lastRunAt = Date.now() + Math.random();
   }
   member.updatedAt = Date.now() + Math.random();
   if (data.kind && data.state === "working") {
@@ -974,7 +982,9 @@ function withRemotes(L) {
   team.members.filter(function (m) { return m.role === "remote"; }).forEach(function (m, i) {
     var caller = (m.called_by || []).filter(function (n) { return L.pos[n]; })[0];
     var c = caller ? L.pos[caller] : { x: TP_W - 60, y: 40 + i * 50 };
-    L.pos[m.name] = { x: Math.min(TP_W - 30, c.x + 95), y: c.y + (caller ? 0 : 0), r: 15 };
+    // One row lower and to the right, so the A2A arrow does not cross the caller's label.
+    L.pos[m.name] = { x: TP_W - 50, y: c.y + 52, r: 15, labelBelow: true, slot: 96 };
+    L.height = Math.max(L.height || TP_H, c.y + 52 + 46);
     if (caller) L.edges.push({ from: caller, to: m.name, kind: "a2a" });
   });
   return L;
@@ -1030,20 +1040,41 @@ function layoutGraph() {
   Object.keys(depth).forEach(function (n) { (layers[depth[n]] = layers[depth[n]] || []).push(n); });
   var maxD = Math.max.apply(null, Object.keys(layers).map(Number));
   var hasDynamic = team.graph.some(function (e) { return e.dynamic; });
-  var gap = hasDynamic ? 86 : 46, H = 40 + maxD * gap + 20;
+  var wideRow = Object.keys(layers).some(function (d) { return layers[d].length > 1; });
+  var hasBoxes = team.members.some(function (m) { return m.group && ["parallel", "loop"].indexOf(m.group.kind) >= 0; });
+  var gap = hasDynamic ? 86 : hasBoxes ? 74 : wideRow ? 58 : 48;
   Object.keys(layers).forEach(function (d) {
     var row = layers[d];
     row.forEach(function (n, i) {
-      // Rows with more than two nodes get their labels below (side labels would overlap)
-      pos[n] = { x: 60 + (i + 1) * (TP_W - 80) / (row.length + 1), y: 24 + Number(d) * gap, r: n === "START" ? 9 : 14,
-                 labelBelow: row.length > 2 };
+      // A single node keeps its label at the side; rows with several nodes spread out
+      // with labels below (staggered when there are many, so they do not collide).
+      var multi = row.length > 1;
+      pos[n] = {
+        x: multi ? 34 + (i + 0.5) * (TP_W - 68) / row.length : 128,
+        y: 30 + Number(d) * gap,
+        r: n === "START" ? 9 : 14,
+        labelBelow: multi,
+        labelDrop: multi && row.length > 3 && i % 2 ? 11 : 0,
+        slot: multi ? (TP_W - 68) / row.length * (row.length > 3 ? 2 : 1) : 0,
+      };
     });
   });
   team.graph.forEach(function (e) {
-    var back = depth[e.to] <= depth[e.from];
+    var back = e.loop || depth[e.to] <= depth[e.from];
     edges.push({ from: e.from, to: e.to, kind: e.dynamic ? "dynamic" : back ? "graph-back" : "graph", route: e.route });
   });
-  return { pos: pos, edges: edges, labels: labels, height: H };
+  // Steps of a ParallelAgent / LoopAgent get a dashed box (prebuilt workflow agents).
+  var boxes = {};
+  team.members.forEach(function (m) {
+    if (!m.group || !pos[m.name] || ["parallel", "loop"].indexOf(m.group.kind) < 0) return;
+    var b = boxes[m.group.name] = boxes[m.group.name] || { kind: m.group.kind, max: m.group.max_iterations, x1: 1e9, y1: 1e9, x2: -1e9, y2: -1e9 };
+    var p = pos[m.name];
+    b.x1 = Math.min(b.x1, p.x - 26); b.x2 = Math.max(b.x2, p.x + (p.labelBelow ? 26 : 92));
+    b.y1 = Math.min(b.y1, p.y - 31); b.y2 = Math.max(b.y2, p.y + (p.labelBelow ? 30 : 18));
+  });
+  var maxY = Math.max.apply(null, Object.keys(pos).map(function (n) { return pos[n].y; }));
+  return { pos: pos, edges: edges, labels: labels, boxes: Object.keys(boxes).map(function (k) { return boxes[k]; }),
+           height: maxY + 46 };
 }
 
 function svgPath(a, b, bend) {
@@ -1051,8 +1082,10 @@ function svgPath(a, b, bend) {
   var sx = a.x + dx / len * (a.r + 2), sy = a.y + dy / len * (a.r + 2);
   var ex = b.x - dx / len * (b.r + 5), ey = b.y - dy / len * (b.r + 5);
   var mx = (sx + ex) / 2 - dy / len * bend, my = (sy + ey) / 2 + dx / len * bend;
+  var t = 0.64, u = 1 - t;  // a point past the middle, towards the target (badge position)
   return { d: "M" + sx.toFixed(1) + "," + sy.toFixed(1) + " Q" + mx.toFixed(1) + "," + my.toFixed(1) + " " + ex.toFixed(1) + "," + ey.toFixed(1),
-           mx: (sx + 2 * mx + ex) / 4, my: (sy + 2 * my + ey) / 4 };
+           mx: (sx + 2 * mx + ex) / 4, my: (sy + 2 * my + ey) / 4,
+           bx: u * u * sx + 2 * u * t * mx + t * t * ex, by: u * u * sy + 2 * u * t * my + t * t * ey };
 }
 
 function renderTeamGraph() {
@@ -1066,16 +1099,26 @@ function renderTeamGraph() {
   L.labels.forEach(function (l) {
     svg += '<text x="' + l.x + '" y="' + l.y + '" class="tp-layer">' + escapeHtml(l.text) + "</text>";
   });
+  (L.boxes || []).forEach(function (b) {
+    svg += '<rect x="' + b.x1 + '" y="' + b.y1 + '" width="' + (b.x2 - b.x1) + '" height="' + (b.y2 - b.y1) +
+      '" rx="10" class="tp-box tp-box-' + b.kind + '"/>' +
+      // parallel: bottom centre, loop: bottom right – where no edge runs through the label
+      (b.kind === "parallel" ? '<text x="' + ((b.x1 + b.x2) / 2) + '" y="' + (b.y2 - 5) + '" text-anchor="middle" class="tp-box-label">'
+                             : '<text x="' + (b.x2 - 6) + '" y="' + (b.y2 - 5) + '" text-anchor="end" class="tp-box-label">') +
+      (b.kind === "parallel" ? "\u21C9 parallel" : "\uD83D\uDD01 loop" + (b.max ? " \u00D7" + b.max : "")) + "</text>";
+  });
   // Static structure (thin)
   L.edges.forEach(function (e) {
     if (!pos[e.from] || !pos[e.to]) return;
-    var bend = e.kind === "loop" ? 14 : e.kind === "graph-back" ? -70 : 0;
+    var bend = e.kind === "loop" ? 14 : e.kind === "graph-back" ? -46 : 0;
     var p = svgPath(pos[e.from], pos[e.to], bend);
     svg += '<path d="' + p.d + '" class="tp-edge edge-' + e.kind + '"' +
       (["step", "loop", "graph", "graph-back", "dynamic"].indexOf(e.kind) >= 0 ? ' marker-end="url(#arr-base)"' : "") +
       (e.kind === "loop" ? ' marker-start="url(#arr-base)"' : "") + "/>";
     if (e.route) {
-      svg += '<text x="' + (p.mx + (e.kind === "graph-back" ? 4 : 6)).toFixed(1) + '" y="' + (p.my + 3).toFixed(1) + '" class="tp-route">' + escapeHtml(e.route) + "</text>";
+      var back = e.kind === "graph-back";
+      svg += '<text x="' + (p.mx + (back ? -5 : 6)).toFixed(1) + '" y="' + (p.my + 3).toFixed(1) + '" class="tp-route"' +
+        (back ? ' text-anchor="end"' : "") + ">" + escapeHtml(e.route) + "</text>";
     }
   });
   if (pos.START) {
@@ -1095,18 +1138,21 @@ function renderTeamGraph() {
     var f = g.f;
     if (!pos[f.from] || !pos[f.to]) return;
     var latest = g.last === team.flows.length - 1;
-    var p = svgPath(pos[f.from], pos[f.to], 12 + (gi % 3) * 5);
+    // Graph paths curve to the right, back edges of loops / routes run on the left.
+    var bend = (12 + (gi % 3) * 5) * (f.kind === "graph" ? -1 : 1);
+    var p = svgPath(pos[f.from], pos[f.to], bend);
     var label = g.count > 1 ? g.count + "\u00D7" : String(g.first + 1);
     svg += '<path d="' + p.d + '" class="tp-flow flow-' + f.kind + (latest ? " latest" : "") + '" marker-end="url(#arr-' + f.kind + ')"/>' +
-      '<circle cx="' + p.mx.toFixed(1) + '" cy="' + p.my.toFixed(1) + '" r="' + (label.length > 2 ? 8 : 6.5) + '" class="tp-flow-badge flow-' + f.kind + '"/>' +
-      '<text x="' + p.mx.toFixed(1) + '" y="' + (p.my + 3).toFixed(1) + '" class="tp-flow-num">' + label + "</text>";
+      '<circle cx="' + p.bx.toFixed(1) + '" cy="' + p.by.toFixed(1) + '" r="' + (label.length > 2 ? 8 : 6.5) + '" class="tp-flow-badge flow-' + f.kind + '"/>' +
+      '<text x="' + p.bx.toFixed(1) + '" y="' + (p.by + 3).toFixed(1) + '" class="tp-flow-num">' + label + "</text>";
   });
   // Nodes
   team.members.forEach(function (m) {
     var p = pos[m.name];
     if (!p) return;
     var label = memberLabel(m);
-    if (label.length > 13) label = label.slice(0, 12) + "…";
+    var maxLen = team.graph && !p.labelBelow ? 22 : p.slot ? Math.max(9, Math.floor(p.slot / 5.4)) : 13;
+    if (label.length > maxLen) label = label.slice(0, maxLen - 1) + "\u2026";
     svg += '<g class="tp-node state-' + m.state + " role-" + m.role + (m.isNew ? " is-new" : "") + '" data-name="' + escapeHtml(m.name) + '">' +
       "<title>" + escapeHtml(memberLabel(m) + " · " + (TP_ROLE_LABELS[m.role] || m.role) + " · " + (TP_STATE_LABELS[m.state] || m.state) +
         (m.detail ? "\n" + m.detail : "") + "\n" + (TP_ROLE_HINTS[m.role] || "")) + "</title>" +
@@ -1115,7 +1161,7 @@ function renderTeamGraph() {
       '<text x="' + p.x + '" y="' + (p.y + 5) + '" class="tp-emoji" style="font-size:' + (p.r > 18 ? 17 : 13) + 'px">' + nodeIcon(m) + "</text>" +
       (m.state === "done" ? '<text x="' + (p.x + p.r - 2) + '" y="' + (p.y - p.r + 6) + '" class="tp-badge">✓</text>' : "") +
       (team.graph && !p.labelBelow ? '<text x="' + (p.x + p.r + 5) + '" y="' + (p.y + 3) + '" class="tp-label tp-label-side">' + escapeHtml(label) + "</text></g>"
-                  : '<text x="' + p.x + '" y="' + (p.y + p.r + 11) + '" class="tp-label">' + escapeHtml(label) + "</text></g>");
+                  : '<text x="' + p.x + '" y="' + (p.y + p.r + 11 + (p.labelDrop || 0)) + '" class="tp-label">' + escapeHtml(label) + "</text></g>");
     m.isNew = false;
   });
   svg += "</svg>";

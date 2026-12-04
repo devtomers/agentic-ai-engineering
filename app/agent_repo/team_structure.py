@@ -73,11 +73,44 @@ def _children(agent) -> list:
     return list(getattr(agent, "sub_agents", None) or []) + _graph_nodes(agent)
 
 
+def _flow(agent) -> tuple[list[str], list[str], list[dict]]:
+    """(entries, exits, edges) of a prebuilt workflow agent, derived from its tree.
+
+    SequentialAgent chains its children, ParallelAgent runs them side by side (all are
+    entries and exits), LoopAgent chains them and adds a back edge from the last child
+    to the first ("repeat"). Any other agent is a single step.
+    """
+    kind = _workflow_kind(agent)
+    if kind is None:
+        return [agent.name], [agent.name], []
+    parts = [_flow(sub) for sub in agent.sub_agents]
+    if not parts:
+        return [], [], []
+    edges = [e for _, _, sub_edges in parts for e in sub_edges]
+    if kind == "parallel":
+        return [n for p in parts for n in p[0]], [n for p in parts for n in p[1]], edges
+    for (_, exits, _), (entries, _, _) in zip(parts, parts[1:]):
+        edges += [{"from": a, "to": b, "route": None} for a in exits for b in entries]
+    if kind == "loop":
+        rounds = getattr(agent, "max_iterations", None)
+        label = f"repeat (max. {rounds})" if rounds else "repeat"
+        edges += [{"from": a, "to": b, "route": label, "loop": True} for a in parts[-1][1] for b in parts[0][0]]
+    return parts[0][0], parts[-1][1], edges
+
+
 def graph_edges(agent) -> list[dict]:
-    """Edges of a graph-based Workflow: [{from, to, route}] ("START" for the entry)."""
+    """Edges of a workflow: [{from, to, route}] ("START" for the entry).
+
+    Graph-based ADK Workflows report their real graph (plus ctx.run_node children of
+    dynamic orchestrator nodes); prebuilt workflow agents (Sequential / Parallel / Loop)
+    get the edges their structure implies. Other agents have no edges.
+    """
     graph = _graph(agent)
     if not graph:
-        return []
+        if _workflow_kind(agent) is None:
+            return []
+        entries, _, edges = _flow(agent)
+        return [{"from": "START", "to": n, "route": None} for n in entries] + edges
     def name(n):
         return "START" if n.name == "__START__" else n.name
     edges: dict[tuple, dict] = {}
