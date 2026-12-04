@@ -84,7 +84,8 @@ header .status .dot.connected { background: #22c55e; }
   cursor: default;
 }
 
-.session-info #new-session-btn {
+.session-info #new-session-btn,
+.session-info #topology-btn {
   font-size: 0.75rem;
   padding: 4px 10px;
   border: 1px solid var(--border);
@@ -95,7 +96,8 @@ header .status .dot.connected { background: #22c55e; }
   transition: background 0.15s, border-color 0.15s;
 }
 
-.session-info #new-session-btn:hover {
+.session-info #new-session-btn:hover,
+.session-info #topology-btn:hover {
   background: var(--primary-light);
   border-color: var(--primary);
 }
@@ -1603,3 +1605,100 @@ header .status .dot.connected { background: #22c55e; }
   margin-bottom: 10px;
 }
 .team-note[hidden] { display: none; }
+
+/* ── Topology dialog ──────────────────────────────────────── */
+.topo-box {
+  position: relative;
+  max-width: 980px;
+  width: 95%;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.topo-legend { font-size: 0.75rem; margin: 6px 0 14px; color: var(--muted); }
+.topo-legend summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.topo-legend-item { display: block; padding: 2px 0; }
+.topo-tree { font-size: 0.82rem; }
+.topo-node {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 11px;
+  background: var(--surface);
+  display: inline-block;
+  min-width: 260px;
+  max-width: 100%;
+}
+.topo-node.root { border: 1.5px solid var(--primary); background: var(--primary-light); }
+.topo-node.external { border: 1.5px dashed #38bdf8; background: #f0f9ff; }
+.topo-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.topo-icon { font-size: 1rem; }
+.topo-type, .topo-model {
+  font-family: "SF Mono", "Fira Code", monospace;
+  font-size: 0.68rem;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+}
+.topo-type { background: #ede9fe; color: #5b21b6; }
+.topo-node.external .topo-type { background: #e0f2fe; color: #075985; }
+.topo-desc { color: var(--muted); font-size: 0.75rem; margin-top: 2px; line-height: 1.35; }
+.topo-desc a { color: #075985; }
+.topo-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.topo-tool, .topo-guard {
+  font-family: "SF Mono", "Fira Code", monospace;
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 6px;
+  cursor: default;
+}
+.topo-tool { background: var(--bg); color: var(--text); }
+.topo-guard { background: #fef3c7; color: #92400e; }
+.topo-transfers { font-size: 0.72rem; color: var(--primary-hover); margin-top: 4px; }
+
+.topo-group { margin: 6px 0 0 18px; }
+.topo-edge { font-size: 0.72rem; color: var(--muted); margin: 6px 0 4px; }
+.topo-edge b { color: var(--text); }
+.topo-children {
+  list-style: none;
+  margin: 0 0 4px 6px;
+  padding-left: 18px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.topo-children > li { position: relative; }
+.topo-children > li::before {
+  content: "";
+  position: absolute;
+  left: -18px;
+  top: 16px;
+  width: 16px;
+  border-top: 2px solid var(--border);
+}
+.topo-order {
+  position: absolute;
+  left: -30px;
+  top: 6px;
+  font-size: 0.65rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  z-index: 1;
+}
+.edge-transfer > .topo-children { border-left-color: #86efac; }
+.edge-transfer > .topo-children > li::before { border-top-color: #86efac; }
+.edge-tool > .topo-children { border-left-color: #c4b5fd; border-left-style: dashed; }
+.edge-tool > .topo-children > li::before { border-top-color: #c4b5fd; border-top-style: dashed; }
+.edge-a2a > .topo-children { border-left-color: #7dd3fc; border-left-style: dotted; }
+.edge-a2a > .topo-children > li::before { border-top-color: #7dd3fc; border-top-style: dotted; }
+.edge-parallel > .topo-children { border-left-color: #fcd34d; }
+.edge-parallel > .topo-children > li::before { border-top-color: #fcd34d; }
+.edge-loop > .topo-children { border-left-color: #fdba74; }
+.edge-loop > .topo-children > li::before { border-top-color: #fdba74; }

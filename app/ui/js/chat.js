@@ -1368,6 +1368,126 @@ document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") { closeAgentCard(); closeSessionHistory(); }
 });
 
+// ── Topology: the real ADK agent tree ───────────────────────
+//
+// Read from the live agent objects (GET /api/v1/topology), so it always matches the code:
+// sub-agents (transfer), workflow steps, AgentTools, tools, guards and external A2A agents.
+
+var topoModal = document.getElementById("topo-modal");
+var topoContentEl = document.getElementById("topo-content");
+
+var TOPO_EDGES = {
+  transfer:   ["↪", "Sub-agents", "transfer_to_agent – the sub-agent takes over the conversation"],
+  sequential: ["→", "SequentialAgent steps", "run one after the other, in this order"],
+  parallel:   ["⇉", "ParallelAgent branches", "run at the same time"],
+  loop:       ["🔁", "LoopAgent steps", "repeat until exit_loop or the max. rounds"],
+  tool:       ["🛠", "AgentTools", "called like a function – the result returns to the caller"],
+  a2a:        ["🌐", "External agent (A2A)", "another organisation, outside this app"],
+};
+
+var TOPO_TYPE_ICONS = {
+  SequentialAgent: "→", ParallelAgent: "⇉", LoopAgent: "🔁",
+  RemoteA2aAgent: "🌐",
+};
+
+async function showTopology() {
+  var agentId = selectedAgentId || defaultAgentId;
+  topoModal.classList.add("visible");
+  topoContentEl.innerHTML = '<p class="card-loading">Reading the agent tree…</p>';
+  try {
+    var data = await (await fetch("/api/v1/topology?agent_id=" + encodeURIComponent(agentId))).json();
+    if (data.error) throw new Error(data.error);
+    renderTopology(agentId, data.root);
+  } catch (e) {
+    topoContentEl.innerHTML = '<p class="card-loading">Could not load the topology: ' + escapeHtml(String(e.message || e)) + "</p>";
+  }
+}
+
+function closeTopology() {
+  topoModal.classList.remove("visible");
+}
+
+function topoCount(node, acc) {
+  acc.agents += 1;
+  if (node.model) acc.llm += 1;
+  if (node.external) acc.external += 1;
+  acc.tools += node.tools.length;
+  node.children.forEach(function (c) { topoCount(c.node, acc); });
+  return acc;
+}
+
+function renderTopology(agentId, root) {
+  var meta = agents.find(function (a) { return a.id === agentId; }) || {};
+  var n = topoCount(root, { agents: 0, llm: 0, external: 0, tools: 0 });
+  var legend = Object.keys(TOPO_EDGES).map(function (k) {
+    var e = TOPO_EDGES[k];
+    return '<span class="topo-legend-item edge-' + k + '"><b>' + e[0] + " " + escapeHtml(e[1]) + "</b> " + escapeHtml(e[2]) + "</span>";
+  }).join("");
+  topoContentEl.innerHTML =
+    '<div class="card-eyebrow">🗺 Topology · read from the live ADK agent objects</div>' +
+    '<div class="card-head"><h2>' + escapeHtml((meta.icon || "") + " " + (meta.label || agentId)) + "</h2></div>" +
+    '<div class="card-provider">' + n.agents + " agents · " + n.llm + " with an LLM · " + n.tools + " tools" +
+      (n.external ? " · " + n.external + " external (A2A)" : "") + "</div>" +
+    '<details class="topo-legend"><summary>Legend</summary>' + legend +
+      '<span class="topo-legend-item"><b>🛡 guard</b> callback that runs before/after the agent or its tools (limits, approvals, resets)</span>' +
+      '<span class="topo-legend-item"><b>⇄ transfers to</b> agents this one may hand the conversation to</span></details>' +
+    '<div class="topo-tree">' + topoNodeHtml(root, true) + "</div>";
+}
+
+function topoNodeHtml(node, isRoot) {
+  var icon = TOPO_TYPE_ICONS[node.type] || (node.model ? iconFor(node.name) : "⚙️");
+  var chips = '<span class="topo-type">' + escapeHtml(node.type) + "</span>";
+  if (node.model) chips += '<span class="topo-model">' + escapeHtml(node.model) + "</span>";
+  if (node.max_iterations) chips += '<span class="topo-model">max. ' + node.max_iterations + " rounds</span>";
+  if (node.output_key) chips += '<span class="topo-model">output_key: ' + escapeHtml(node.output_key) + "</span>";
+
+  var tools = node.tools.map(function (t) {
+    return '<span class="topo-tool" title="' + escapeHtml(t.note || "") + '">🔧 ' + escapeHtml(t.name) + "</span>";
+  }).join("");
+  var guards = node.callbacks.map(function (c) {
+    return '<span class="topo-guard" title="' + escapeHtml(c.hook) + '">🛡 ' + escapeHtml(c.name) + "</span>";
+  }).join("");
+  var transfers = (node.transfers_to && node.transfers_to.length)
+    ? '<div class="topo-transfers">⇄ transfers to: ' + node.transfers_to.map(escapeHtml).join(", ") + "</div>"
+    : "";
+  var external = node.external
+    ? '<div class="topo-desc">' + escapeHtml(node.provider || "") +
+      ' · <a href="#" onclick="closeTopology(); showAgentCard(\'' + escapeHtml(node.name) + '\'); return false;">agent card</a></div>'
+    : "";
+
+  var html =
+    '<div class="topo-node' + (isRoot ? " root" : "") + (node.external ? " external" : "") + '">' +
+      '<div class="topo-title"><span class="topo-icon">' + icon + "</span>" +
+        "<b>" + escapeHtml(node.label || node.name) + "</b>" + chips + "</div>" +
+      (node.description && !node.external ? '<div class="topo-desc">' + escapeHtml(node.description) + "</div>" : "") +
+      external +
+      (tools || guards ? '<div class="topo-chips">' + tools + guards + "</div>" : "") +
+      transfers +
+    "</div>";
+
+  // Children grouped by edge type (sub-agents, steps, AgentTools, A2A).
+  var groups = [];
+  node.children.forEach(function (c) {
+    var last = groups[groups.length - 1];
+    if (last && last.edge === c.edge) last.items.push(c);
+    else groups.push({ edge: c.edge, items: [c] });
+  });
+  groups.forEach(function (g) {
+    var e = TOPO_EDGES[g.edge] || ["", g.edge, ""];
+    html += '<div class="topo-group edge-' + g.edge + '">' +
+      '<div class="topo-edge"><b>' + e[0] + " " + escapeHtml(e[1]) + "</b> " + escapeHtml(e[2]) + "</div>" +
+      '<ul class="topo-children">' + g.items.map(function (c) {
+        var order = (g.edge === "sequential" || g.edge === "loop") ? '<span class="topo-order">' + c.order + "</span>" : "";
+        return "<li>" + order + topoNodeHtml(c.node, false) + "</li>";
+      }).join("") + "</ul></div>";
+  });
+  return html;
+}
+
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") closeTopology();
+});
+
 // ── Keyboard shortcut ───────────────────────────────────────
 
 userInput.addEventListener("keydown", function (e) {

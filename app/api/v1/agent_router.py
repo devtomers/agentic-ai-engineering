@@ -9,8 +9,9 @@ from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from app.agent_repo import list_agents
+from app.agent_repo import get_agent, list_agents
 from app.agent_repo.external import EXTERNAL_AGENTS
+from app.agent_repo.team_structure import topology
 from app.agent_repo.team_controls import default_settings
 from app import config
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
@@ -31,6 +32,19 @@ async def get_agents() -> dict:
         "default": config.DEFAULT_AGENT_ID,
         "team_defaults": default_settings(),
     }
+
+
+# ── Topology: the real agent tree ────────────────────────────────────────
+
+
+@agent_router.get("/topology")
+async def get_topology(agent_id: str = Query(..., description="Agent ID")) -> dict:
+    """The full ADK agent tree of one registered agent or team (read from the live objects)."""
+    try:
+        root = get_agent(agent_id)
+    except KeyError:
+        return {"error": f"Unknown agent: {agent_id}"}
+    return {"agent_id": agent_id, "root": topology(root)}
 
 
 # ── External agents (A2A) ────────────────────────────────────────────────

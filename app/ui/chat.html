@@ -18,6 +18,7 @@
     </div>
     <div class="session-info">
       <span id="session-id"></span>
+      <button id="topology-btn" onclick="showTopology()" title="The real agent tree of the selected agent or team">&#128506; Topology</button>
       <button id="new-session-btn" onclick="newSessionTab()" title="Start a new conversation with this agent (the current one stays in its tab)">New Session</button>
     </div>
   </header>
@@ -210,6 +211,14 @@
       </div>
     </aside>
 
+  </div>
+
+  <!-- Topology: the real ADK agent tree of the selected agent / team -->
+  <div id="topo-modal" class="modal-overlay" onclick="if (event.target === this) closeTopology()">
+    <div class="modal-box topo-box">
+      <button class="card-close" onclick="closeTopology()" title="Close">&times;</button>
+      <div id="topo-content"></div>
+    </div>
   </div>
 
   <!-- Agent card of an external A2A agent -->

@@ -346,6 +346,12 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 
 The members come from the agent tree itself (`app/agent_repo/team_structure.py`, sent as `members` by `/api/v1/agents`), so the panel stays correct when a team changes. The live states are `team` / `plan` / `board` messages from `app/handlers/event_presenter.py`. Workers called as `AgentTool` run inside a tool call, so the panel shows when they start and finish, but not their inner steps. The panel is hidden on narrow screens (below 820 px).
 
+**🗺 Topology – the real agent tree:** the **🗺 Topology** button in the header shows the complete ADK agent tree of the selected agent or team, read from the live agent objects (`GET /api/v1/topology?agent_id=…`, built by `topology()` in `app/agent_repo/team_structure.py`), so it always matches the code:
+
+- every agent with its **type** (`LlmAgent`, `SequentialAgent`, `ParallelAgent`, `LoopAgent`, `RemoteA2aAgent`, custom agents), **model**, `output_key` and max. rounds,
+- the **edges**: ↪ sub-agents (`transfer_to_agent`), → / ⇉ / 🔁 workflow steps (in order, at the same time, repeated), 🛠 AgentTools (result returns to the caller), 🌐 external A2A agent,
+- per agent its **🔧 tools**, its **🛡 guards** (callbacks such as `gate_peer_handoff`, `limit_worker_calls`, `reset_board_on_new_request`) and **⇄ transfers to** – the agents it may hand the conversation to (e.g. Study Team members only back to the coordinator, Peer Team peers to each other but not back to the entry agent).
+
 **Controlling levels 3–5 and external agents:** select a team in 👥 Teams (or the KARP Fact-Checker in 🤖 Agents) and open **🎛️ Settings** in the sidebar. It always lists every control; each box says which agents use it, and the boxes of the selected agent come first and are highlighted (the others are dimmed but can still be changed):
 
 - **Level 3:** maximum number of worker calls per request.
