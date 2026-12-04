@@ -2005,3 +2005,22 @@ header .status .dot.connected { background: #22c55e; }
 .edge-run_node > .topo-children > li::before { border-top-color: #c4b5fd; border-top-style: dashed; }
 .edge-route > .topo-children { border-left-color: #fda4af; }
 .edge-route > .topo-children > li::before { border-top-color: #fda4af; }
+
+/* Result back to the caller (dashed, opposite curve) */
+.arrow-return { fill: #64748b; }
+.arrow-return-blocked { fill: #dc2626; }
+.tp-flow.flow-return { stroke: #64748b; stroke-dasharray: 5 3; }
+.tp-flow.flow-return-blocked { stroke: #dc2626; stroke-dasharray: 2 3; }
+.tp-flow.latest.flow-return { stroke-dasharray: 5 3; }
+.tp-flow-badge.flow-return { fill: #64748b; }
+.tp-flow-badge.flow-return-blocked { fill: #dc2626; }
+.tp-legend { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 0.66rem; color: var(--muted); margin: 2px 4px 0; }
+.tp-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.tp-legend-line { display: inline-block; width: 16px; height: 0; border-top: 2px solid #94a3b8; }
+.tp-legend-line.flow-handoff { border-color: #16a34a; }
+.tp-legend-line.flow-delegate { border-color: #7c3aed; }
+.tp-legend-line.flow-external { border-color: #0284c7; }
+.tp-legend-line.flow-spawn { border-color: #d97706; }
+.tp-legend-line.flow-graph { border-color: #0d9488; }
+.tp-legend-line.flow-return { border-color: #64748b; border-top-style: dashed; }
+.tp-legend-line.flow-return-blocked { border-color: #dc2626; border-top-style: dotted; }

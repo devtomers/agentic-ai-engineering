@@ -707,6 +707,15 @@ var TP_ROLE_HINTS = {
   node: "Node of a graph-based Workflow: runs when an edge into it fires",
 };
 var TP_FLOW_KINDS = { handoff: "handoff", delegate: "delegate", spawn: "spawn", external: "external", graph: "graph" };
+var TP_FLOW_LEGEND = {
+  handoff: ["\u2192", "handoff \u2013 control moves to the other agent"],
+  delegate: ["\u2192", "call / run \u2013 the caller waits for the result"],
+  external: ["\u2192", "A2A call to an external agent"],
+  spawn: ["\u2192", "creates and runs a new specialist"],
+  graph: ["\u2192", "graph edge \u2013 output becomes the next node\u2019s input"],
+  "return": ["\u21A9", "result back to the caller"],
+  "return-blocked": ["\u21A9", "back to the caller without a result (blocked)"],
+};
 var TP_W = 320, TP_H = 300;
 
 var team = null;  // live state of the selected team, or null for single agents
@@ -789,18 +798,31 @@ function handleTeamUpdate(data) {
       }
       if (from.updatedAt && (!best || (!best.e.dynamic && from.updatedAt > best.m.updatedAt))) best = { m: from, e: e };
     });
-    if (best) team.flows.push({ from: best.m.name, to: member.name, kind: best.e.dynamic ? "delegate" : "graph", route: best.e.route });
+    if (best) {
+      team.flows.push({ from: best.m.name, to: member.name, kind: best.e.dynamic ? "delegate" : "graph", route: best.e.route });
+      if (best.e.dynamic) member.calledBy = best.m.name;  // the child returns its output to the orchestrator
+    }
   }
   member.updatedAt = Date.now() + Math.random();
   if (data.kind && data.state === "working") {
     team.stats[data.kind] += 1;
     var from = findTeamMember(data.via);
     if (from && TP_FLOW_KINDS[data.kind]) team.flows.push({ from: from.name, to: member.name, kind: data.kind });
+    // Called agents (AgentTool, A2A, specialists) return their result to the caller;
+    // a handoff moves control for good, so it gets no automatic way back.
+    if (from && data.kind !== "handoff") member.calledBy = from.name;
   }
 
   member.state = data.state;
   member.detail = data.detail || (data.state === "done" ? "finished" : member.detail);
   addFeed(member, data.state, data.state === "done" && !data.detail ? "finished" : data.detail, data.ts, data.kind);
+  if ((data.state === "done" || data.state === "blocked") && member.calledBy) {
+    var caller = findTeamMember(member.calledBy);
+    team.flows.push({ from: member.name, to: member.calledBy, kind: data.state === "done" ? "return" : "return-blocked" });
+    addFeed(member, data.state, (data.state === "done" ? "\u21A9 returned its result to " : "\u21A9 returned nothing (blocked) to ") +
+      (caller ? memberLabel(caller) : member.calledBy), data.ts);
+    member.calledBy = null;
+  }
   if (data.state === "waiting") {
     member.approvalId = (team.approvals[team.approvals.length - 1] || {}).id;
     var known = team.approvals.find(function (a) { return a.id === member.approvalId; });
@@ -1007,7 +1029,8 @@ function layoutGraph() {
   var layers = {};
   Object.keys(depth).forEach(function (n) { (layers[depth[n]] = layers[depth[n]] || []).push(n); });
   var maxD = Math.max.apply(null, Object.keys(layers).map(Number));
-  var gap = 46, H = 40 + maxD * gap + 20;
+  var hasDynamic = team.graph.some(function (e) { return e.dynamic; });
+  var gap = hasDynamic ? 86 : 46, H = 40 + maxD * gap + 20;
   Object.keys(layers).forEach(function (d) {
     var row = layers[d];
     row.forEach(function (n, i) {
@@ -1035,7 +1058,7 @@ function svgPath(a, b, bend) {
 function renderTeamGraph() {
   var L = layoutTeam(), pos = L.pos, H = L.height || TP_H;
   var svg = '<svg viewBox="0 0 ' + TP_W + " " + H + '" class="tp-svg" role="img" aria-label="Live topology of the team">' +
-    "<defs>" + ["base", "handoff", "delegate", "spawn", "external", "graph"].map(function (k) {
+    "<defs>" + ["base", "handoff", "delegate", "spawn", "external", "graph", "return", "return-blocked"].map(function (k) {
       return '<marker id="arr-' + k + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">' +
         '<path d="M0,0 L10,5 L0,10 z" class="arrow-' + k + '"/></marker>';
     }).join("") + "</defs>";
@@ -1059,13 +1082,24 @@ function renderTeamGraph() {
     svg += '<circle cx="' + pos.START.x + '" cy="' + pos.START.y + '" r="9" class="tp-start"/><text x="' + pos.START.x + '" y="' + (pos.START.y + 3) + '" class="tp-start-text">START</text>';
   }
   // What actually happened in this request (numbered, newest animated)
+  // Repeated arrows between the same two agents are drawn once with a counter ("3×");
+  // single arrows keep their sequence number. The full order is in the activity list.
+  var groups = [], byKey = {};
   team.flows.forEach(function (f, i) {
+    var key = f.from + ">" + f.to + ">" + f.kind;
+    if (!byKey[key]) { byKey[key] = { f: f, first: i, count: 0, last: i }; groups.push(byKey[key]); }
+    byKey[key].count += 1;
+    byKey[key].last = i;
+  });
+  groups.forEach(function (g, gi) {
+    var f = g.f;
     if (!pos[f.from] || !pos[f.to]) return;
-    var latest = i === team.flows.length - 1;
-    var p = svgPath(pos[f.from], pos[f.to], 10 + (i % 3) * 6);
+    var latest = g.last === team.flows.length - 1;
+    var p = svgPath(pos[f.from], pos[f.to], 12 + (gi % 3) * 5);
+    var label = g.count > 1 ? g.count + "\u00D7" : String(g.first + 1);
     svg += '<path d="' + p.d + '" class="tp-flow flow-' + f.kind + (latest ? " latest" : "") + '" marker-end="url(#arr-' + f.kind + ')"/>' +
-      '<circle cx="' + p.mx.toFixed(1) + '" cy="' + p.my.toFixed(1) + '" r="6.5" class="tp-flow-badge flow-' + f.kind + '"/>' +
-      '<text x="' + p.mx.toFixed(1) + '" y="' + (p.my + 3).toFixed(1) + '" class="tp-flow-num">' + (i + 1) + "</text>";
+      '<circle cx="' + p.mx.toFixed(1) + '" cy="' + p.my.toFixed(1) + '" r="' + (label.length > 2 ? 8 : 6.5) + '" class="tp-flow-badge flow-' + f.kind + '"/>' +
+      '<text x="' + p.mx.toFixed(1) + '" y="' + (p.my + 3).toFixed(1) + '" class="tp-flow-num">' + label + "</text>";
   });
   // Nodes
   team.members.forEach(function (m) {
@@ -1085,7 +1119,12 @@ function renderTeamGraph() {
     m.isNew = false;
   });
   svg += "</svg>";
-  tpGraphEl.innerHTML = svg;
+  var kinds = team.flows.map(function (f) { return f.kind; }).filter(function (k, i, a) { return a.indexOf(k) === i; });
+  var legend = kinds.length ? '<div class="tp-legend">' + kinds.map(function (k) {
+    var l = TP_FLOW_LEGEND[k] || ["\u2192", k];
+    return '<span class="tp-legend-item"><i class="tp-legend-line flow-' + k + '"></i>' + escapeHtml(l[1]) + "</span>";
+  }).join("") + "</div>" : "";
+  tpGraphEl.innerHTML = svg + legend;
   tpGraphEl.querySelectorAll(".tp-node.role-remote").forEach(function (g) {
     g.addEventListener("click", function () { showAgentCard(g.dataset.name); });
   });
