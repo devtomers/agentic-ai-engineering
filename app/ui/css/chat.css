@@ -934,6 +934,13 @@ header .status .dot.connected { background: #22c55e; }
   color: var(--error-text);
 }
 
+/* ── Drag & drop highlight ────────────────────────────────── */
+.chat-main.drag-over {
+  outline: 2px dashed var(--primary);
+  outline-offset: -8px;
+  background: var(--primary-light);
+}
+
 /* ── Responsive: collapse sidebar on narrow screens ───────── */
 @media (max-width: 720px) {
   header .sidebar-toggle { display: block; }

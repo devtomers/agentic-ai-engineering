@@ -1,6 +1,6 @@
 """FastAPI application factory."""
 
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import structlog
@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.agent_router import agent_router
 from app.api.v1.ws_router import ws_router
+from app.mcp_server.http import create_mcp_route, mcp_enabled, mcp_lifespan
 from app.telemetry import configure_telemetry
 
 logger = structlog.get_logger(__name__)
@@ -19,7 +20,10 @@ logger = structlog.get_logger(__name__)
 async def lifespan(app: FastAPI):
     """Application lifespan – startup / shutdown hooks."""
     logger.info("FastAPI application starting")
-    yield
+    async with AsyncExitStack() as stack:
+        if app.state.mcp_enabled:
+            await stack.enter_async_context(mcp_lifespan())
+        yield
     logger.info("FastAPI application shutting down")
 
 
@@ -48,6 +52,12 @@ def create_app() -> FastAPI:
     # ── WebSocket chat router ──────────────────────────────────────────────
 
     app.include_router(ws_router)
+
+    # ── MCP server (Streamable HTTP at /mcp) ───────────────────────────────
+
+    app.state.mcp_enabled = mcp_enabled()
+    if app.state.mcp_enabled:
+        app.router.routes.append(create_mcp_route())
 
     # ── Serve the chat HTML page at / ──────────────────────────────────────
 

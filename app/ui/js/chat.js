@@ -87,11 +87,17 @@ function highlightAgent(agentId) {
   for (const li of agentListEl.children) {
     li.classList.toggle("active", li.dataset.agentId === agentId);
   }
-  // Show file upload only for the summarizer agent
-  uploadBtn.style.display = (agentId === "summarizer_agent") ? "" : "none";
+  var agentMeta = agents.find(function (a) { return a.id === agentId; });
+
+  // Show file upload only for agents that declare has_upload
+  var canUpload = !!(agentMeta && agentMeta.has_upload);
+  uploadBtn.style.display = canUpload ? "" : "none";
+  userInput.placeholder = canUpload
+    ? "Paste text or upload documents to summarize..."
+    : "Type your message...";
+  if (!canUpload) clearPendingFiles();
 
   // Show / hide Artifacts tab based on agent capabilities
-  var agentMeta = agents.find(function (a) { return a.id === agentId; });
   if (agentMeta && agentMeta.has_artifacts) {
     artifactsTabBtn.style.display = "";
   } else {
@@ -542,10 +548,31 @@ userInput.addEventListener("keydown", function (e) {
 });
 // ── File upload handling ───────────────────────────────────────
 
+// Total upload limit per message. Base64 inflates data by ~4/3, so 10 MB stays
+// below the 16 MB default WebSocket message limit of uvicorn / websockets.
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 fileInput.addEventListener("change", function () {
-  var files = Array.from(fileInput.files);
+  addFiles(Array.from(fileInput.files));
   fileInput.value = "";  // reset so same file can be re-selected
+});
+
+function currentAgentCanUpload() {
+  var meta = agents.find(function (a) { return a.id === selectedAgentId; });
+  return !!(meta && meta.has_upload);
+}
+
+function addFiles(files) {
+  if (!currentAgentCanUpload()) return;
+  var total = pendingFiles.reduce(function (sum, f) { return sum + f.size; }, 0);
   files.forEach(function (file) {
+    if (total + file.size > MAX_UPLOAD_BYTES) {
+      appendMessage("error", "System",
+        "\"" + file.name + "\" was not added: uploads are limited to " +
+        formatFileSize(MAX_UPLOAD_BYTES) + " per message.");
+      return;
+    }
+    total += file.size;
     var reader = new FileReader();
     reader.onload = function () {
       var base64 = reader.result.split(",")[1]; // strip data:...;base64,
@@ -559,7 +586,30 @@ fileInput.addEventListener("change", function () {
     };
     reader.readAsDataURL(file);
   });
-});
+}
+
+// Drag & drop files onto the chat area
+(function initDragAndDrop() {
+  var dropZone = document.querySelector(".chat-main");
+  ["dragenter", "dragover"].forEach(function (evt) {
+    dropZone.addEventListener(evt, function (e) {
+      if (!currentAgentCanUpload() || !e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      dropZone.classList.add("drag-over");
+    });
+  });
+  ["dragleave", "drop"].forEach(function (evt) {
+    dropZone.addEventListener(evt, function (e) {
+      if (evt === "dragleave" && dropZone.contains(e.relatedTarget)) return;
+      dropZone.classList.remove("drag-over");
+    });
+  });
+  dropZone.addEventListener("drop", function (e) {
+    if (!currentAgentCanUpload()) return;
+    e.preventDefault();
+    addFiles(Array.from(e.dataTransfer.files));
+  });
+})();
 
 function renderFilePreview() {
   filePreviewBar.innerHTML = "";

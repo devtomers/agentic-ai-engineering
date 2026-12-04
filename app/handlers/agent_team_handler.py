@@ -4,17 +4,31 @@ from collections.abc import AsyncGenerator
 
 import structlog
 
+from google.adk.apps.app import App
 from google.adk.runners import Runner
 from google.genai.types import Content, Part
 
 from app import config
 from app.agent_repo import get_agent
 from app.handlers.agent_team_app import create_agent_app
+from app.handlers.file_parts import file_to_part
 from app.handlers.session_handler import SessionHandler
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
 
 logger = structlog.get_logger(__name__)
+
+
+def build_runner(agent_app: App, session_handler: SessionHandler) -> Runner:
+    """Create an ADK Runner wired to the shared session, artifact and memory services."""
+    runner_kwargs = dict(
+        app=agent_app,
+        session_service=session_handler.service,
+        artifact_service=artifact_service_handler.service,
+    )
+    if memory_bank_handler.service is not None:
+        runner_kwargs["memory_service"] = memory_bank_handler.service
+    return Runner(**runner_kwargs)
 
 
 class AgentTeamHandler:
@@ -39,15 +53,7 @@ class AgentTeamHandler:
             self.session_id = session.id
             self.agent_id = agent_id
 
-            runner_kwargs = dict(
-                app=agent_app,
-                session_service=self._session_handler.service,
-                artifact_service=artifact_service_handler.service,
-            )
-            if memory_bank_handler.service is not None:
-                runner_kwargs["memory_service"] = memory_bank_handler.service
-
-            self.runner = Runner(**runner_kwargs)
+            self.runner = build_runner(agent_app, self._session_handler)
 
             logger.info(
                 "Created agent runner",
@@ -84,14 +90,7 @@ class AgentTeamHandler:
             agent_id=self.agent_id,
         )
         self.session_id = session.id
-        runner_kwargs = dict(
-            app=agent_app,
-            session_service=self._session_handler.service,
-            artifact_service=artifact_service_handler.service,
-        )
-        if memory_bank_handler.service is not None:
-            runner_kwargs["memory_service"] = memory_bank_handler.service
-        self.runner = Runner(**runner_kwargs)
+        self.runner = build_runner(agent_app, self._session_handler)
         logger.info("Created new session", agent_id=self.agent_id, session_id=self.session_id)
         return self.session_id
 
@@ -107,30 +106,17 @@ class AgentTeamHandler:
           - ``mime`` (str): MIME type
           - ``data`` (bytes): raw file bytes
 
-        Text-decodable files (text/*, application/json, …) are inlined as
-        text parts so the model can reason over them directly. Binary files
-        are sent as ``inline_data`` parts.
+        See ``app.handlers.file_parts.file_to_part`` for how each file type
+        is converted (text inlined, .docx extracted, PDF/images as inline_data).
         """
-        parts: list[Part] = []
-
-        _TEXT_MIME_PREFIXES = ("text/", "application/json", "application/xml",
-                              "application/javascript", "application/x-yaml")
-
-        if files:
-            for f in files:
-                mime: str = f.get("mime", "application/octet-stream")
-                data: bytes = f["data"]
-                name: str = f.get("name", "file")
-
-                if any(mime.startswith(p) for p in _TEXT_MIME_PREFIXES):
-                    # Decode to string so the LLM can read it directly
-                    try:
-                        decoded = data.decode("utf-8")
-                    except UnicodeDecodeError:
-                        decoded = data.decode("latin-1")
-                    parts.append(Part(text=f"[File: {name}]\n{decoded}"))
-                else:
-                    parts.append(Part(inline_data={"mime_type": mime, "data": data}))
+        parts: list[Part] = [
+            file_to_part(
+                f.get("name", "file"),
+                f.get("mime", "application/octet-stream"),
+                f["data"],
+            )
+            for f in files or []
+        ]
 
         if text:
             parts.append(Part(text=text))

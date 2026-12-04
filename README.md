@@ -246,3 +246,33 @@ Useful chat features:
 - **Troubleshooting:** run **Claude Code: Show Logs** from the Command Palette.
 
 > **Note:** The extension doesn't add the `claude` command to your terminal. To use Claude Code in the integrated terminal as well, install the [standalone CLI](https://code.claude.com/docs/en/setup).
+
+## 8. MCP Server
+
+The app also runs an [MCP](https://modelcontextprotocol.io) server at `/mcp`, on the same port as the chat. Other AI clients (Claude Code, Cursor, other ADK agents, ...) can use it to call the app's agents as tools.
+
+| Tool | What it does |
+|---|---|
+| `list_agents` | Lists the agents and what they can do |
+| `ask_agent` | Sends a message to any agent; pass the returned `conversation_id` to continue the conversation |
+| `summarize_text` | Summarizes a text with the summarizer agent (optional `instructions`, e.g. "3 bullet points") |
+| `summarize_file` | Summarizes a base64-encoded file (PDF, Word, text, Markdown, images; max 10 MB) |
+| `list_artifacts` | Lists the files saved in a conversation |
+| `get_artifact` | Returns one of those files (text or base64) |
+
+MCP conversations are separate from the browser chat (own user scope `MCP_USER_ID`).
+
+**Connect Claude Code** (app running locally on port 8000):
+
+```bash
+claude mcp add --transport http agentic-ai http://localhost:8000/mcp
+```
+
+**Security:** set `MCP_API_KEY` in `.env` to require a key (`Authorization: Bearer <key>` or `X-API-Key: <key>`). Without a key the endpoint is only reachable via `localhost`; on Cloud Run it is disabled unless a key is set (see [deploy/README.md](deploy/README.md)). With a key:
+
+```bash
+claude mcp add --transport http agentic-ai https://<your-service-url>/mcp \
+  --header "Authorization: Bearer <MCP_API_KEY>"
+```
+
+To try the tools interactively, run `npx @modelcontextprotocol/inspector` and connect to `http://localhost:8000/mcp` (transport: Streamable HTTP).

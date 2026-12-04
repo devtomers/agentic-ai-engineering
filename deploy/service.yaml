@@ -93,7 +93,7 @@ spec:
             - name: GOOGLE_CLOUD_LOCATION
               value: europe-west3
             - name: GOOGLE_CLOUD_STORAGE_BUCKET
-              value: agentic-ai-eng-bucket-ew3
+              value: agentic-ai-eng-agentic-ai-engineering-515712
             - name: GOOGLE_GENAI_USE_ENTERPRISE
               value: "TRUE"
 
@@ -110,6 +110,10 @@ spec:
               value: greeting_agent
             - name: DEFAULT_LLM_MODEL
               value: gemini-3.5-flash
+            # Gemini calls of the agents go to the "eu" multi-region (EU processing,
+            # more capacity than europe-west3); sessions/memory/RAG stay regional.
+            - name: LLM_LOCATION
+              value: eu
 
             # Session backend: VERTEX on Cloud Run (auto-detected via
             # K_SERVICE), but pinned explicitly here for clarity.
@@ -126,6 +130,14 @@ spec:
             # agentic-ai-engineering-memory, or creates it if none exists.
             - name: AGENT_ENGINE_ID
               value: ""
+
+            # MCP server at /mcp — disabled on Cloud Run unless MCP_API_KEY is set.
+            # Store the key in Secret Manager and uncomment (see deploy/README.md):
+            # - name: MCP_API_KEY
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: mcp-api-key
+            #       key: latest
 
             # ── OpenTelemetry → Cloud Trace (OTLP, telemetry.googleapis.com) ─
             # Needs the Telemetry API enabled and roles/cloudtrace.agent (or

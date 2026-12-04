@@ -47,6 +47,34 @@ DEFAULT_AGENT_ID: str = os.getenv("DEFAULT_AGENT_ID", "greeting_agent")
 # gemini-3.5-flash is the newest Flash available in europe-west3).
 DEFAULT_LLM_MODEL: str = os.getenv("DEFAULT_LLM_MODEL", "gemini-3.5-flash")
 
+# Location for the agents' Gemini calls only (sessions, Memory Bank and RAG stay in their
+# regions). The "eu" multi-region keeps processing in the EU and has far more capacity than
+# a single region: in europe-west3 requests were often queued for 60+ s or failed with 429.
+LLM_LOCATION: str = os.getenv("LLM_LOCATION", "eu")
+
+# Client-side retries for LLM calls (mitigates 429 RESOURCE_EXHAUSTED and transient 5xx).
+# Exponential backoff with jitter: initial_delay, initial_delay*2, ... capped at max_delay.
+# See https://adk.dev/agents/models/google-gemini/#error-code-429-resource_exhausted
+LLM_RETRY_ATTEMPTS: int = int(os.getenv("LLM_RETRY_ATTEMPTS", "5"))
+LLM_RETRY_INITIAL_DELAY: float = float(os.getenv("LLM_RETRY_INITIAL_DELAY", "1"))
+LLM_RETRY_MAX_DELAY: float = float(os.getenv("LLM_RETRY_MAX_DELAY", "30"))
+
+
+# ---------------------------------------------------------------------------
+# MCP server (Model Context Protocol) at /mcp
+# ---------------------------------------------------------------------------
+
+# Set to "false" to switch the MCP endpoint off entirely.
+MCP_ENABLED: bool = os.getenv("MCP_ENABLED", "true").lower() == "true"
+
+# API key clients must send as "Authorization: Bearer <key>" or "X-API-Key: <key>".
+# Locally it is optional. On Cloud Run the MCP endpoint is only enabled when a key is set,
+# so the public service never exposes free Gemini access.
+MCP_API_KEY: str = os.getenv("MCP_API_KEY", "")
+
+# Separate user scope for MCP conversations, so they never mix with the browser chat.
+MCP_USER_ID: str = os.getenv("MCP_USER_ID", "mcp-user")
+
 # Embedding model for Memory Bank similarity search. gemini-embedding-2 is not served
 # in single EU regions, only via the "eu" multi-region endpoint (processing stays in the EU).
 # Only applied when the Agent Runtime is created — an existing one keeps its model.

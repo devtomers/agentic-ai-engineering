@@ -91,8 +91,9 @@
       <div id="file-preview-bar" class="file-preview-bar"></div>
 
       <div id="input-area">
-        <input type="file" id="file-input" multiple hidden />
-        <button id="upload-btn" class="icon-btn" onclick="document.getElementById('file-input').click()" title="Attach files">
+        <input type="file" id="file-input" multiple hidden
+               accept=".pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.html,.htm,.rst,.log,.tex,image/*" />
+        <button id="upload-btn" class="icon-btn" onclick="document.getElementById('file-input').click()" title="Upload documents (PDF, Word, text, Markdown, images, ...)" style="display:none">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
           </svg>

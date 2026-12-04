@@ -205,3 +205,7 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Local env copies (may contain secrets); keep the template
+.env.*
+!.env.example
