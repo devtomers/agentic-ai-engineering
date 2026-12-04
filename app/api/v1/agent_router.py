@@ -19,6 +19,7 @@ from app.context.memory.memory_bank_handler import memory_bank_handler
 from app.context.rag.rag_engine_handler import rag_engine_handler
 from app.handlers.agent_team_app import app_name_for
 from app.handlers.agent_team_handler import TITLE_KEY
+from app.handlers.inspector import session_snapshot
 from app.handlers.session_handler import session_handler
 
 agent_router = APIRouter(prefix="/api/v1", tags=["agents"])
@@ -117,6 +118,28 @@ async def delete_session(
         return {"status": "ok"}
     except Exception as e:
         return {"status": "error", "message": str(e)}
+
+
+@agent_router.get("/inspect")
+async def inspect_session(
+    agent_id: str = Query(..., description="Agent ID"),
+    session_id: str = Query(..., description="Session ID"),
+) -> dict:
+    """Events, state and metadata of one session – for the UI's Inspector."""
+    try:
+        app_name = app_name_for(agent_id)
+    except KeyError:
+        return {"error": f"Unknown agent: {agent_id}"}
+    session = await session_handler.get_session(app_name, session_id)
+    if session is None:
+        return {"error": "Session not found"}
+    try:
+        artifacts = await artifact_service_handler.service.list_artifact_keys(
+            app_name=app_name, user_id=config.USER_ID, session_id=session_id
+        )
+    except Exception:
+        artifacts = []
+    return session_snapshot(session, agent_id, artifacts)
 
 
 # ── Artifacts ────────────────────────────────────────────────────────────

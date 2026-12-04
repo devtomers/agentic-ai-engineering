@@ -46,6 +46,8 @@ class WebSocketConnectionHandler:
           Server → Client:  {"type": "team", "agent": "...", "call_id": "...", "state": "...", ...}
                             {"type": "plan", "steps": [...]}  {"type": "board", "author": "...", "note": "..."}
                             (live team overview, see event_presenter)
+          Server → Client:  {"type": "inspect", "event": {...}}   (raw event for the Inspector,
+                            see inspector.inspect_event)
           Server → Client:  {"type": "done"}
           Server → Client:  {"type": "error", "author": "system", "content": "..."}
 

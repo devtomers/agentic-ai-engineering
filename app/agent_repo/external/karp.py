@@ -35,7 +35,7 @@ KARP_LABEL = "KARP (SoulDriver)"
 KARP_SKILLS = ("fact_check", "research_cards", "research_coverage")
 
 # Metadata for the external-agent overview in the UI (/api/v1/external-agents).
-EXTERNAL_AGENTS: dict[str, dict] = {
+KARP_META: dict[str, dict] = {
     "karp": {
         "label": "KARP Research",
         "provider": "SoulDriver (Australia)",

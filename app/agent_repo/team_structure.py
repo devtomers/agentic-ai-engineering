@@ -9,6 +9,8 @@ Each member is a dict:
                 "step"   a step of a workflow agent (Level 1)
                 "remote" an external agent of another organisation, reached over A2A
                          (label, provider and card_url are added)
+                "node"   a node of a graph-based ADK Workflow (node_type: LlmAgent,
+                         FunctionNode, JoinNode, Workflow); the edges come from graph_edges()
   group       – for steps: the workflow agent it belongs to ({name, kind, max_iterations})
   aliases     – names of nested agents whose events count for this member
                 (e.g. the steps inside a whole pipeline that is one member)
@@ -33,9 +35,61 @@ def _workflow_kind(agent: BaseAgent) -> str | None:
     return None
 
 
-def _descendants(agent: BaseAgent) -> list[str]:
+# Dynamic workflows: an orchestrator node calls child nodes with ctx.run_node(); these
+# calls are not graph edges, so the orchestrator's module registers its children here.
+_DYNAMIC_CHILDREN: dict[str, list] = {}
+
+
+def register_dynamic_children(orchestrator_name: str, children: list) -> None:
+    """Declare which nodes a dynamic orchestrator node runs (for the UI and the topology)."""
+    _DYNAMIC_CHILDREN[orchestrator_name] = list(children)
+
+
+def _graph(agent):
+    """The graph of an ADK 2 ``Workflow`` (nodes + edges), or None for other agents."""
+    graph = getattr(agent, "graph", None)
+    return graph if graph is not None and hasattr(graph, "edges") else None
+
+
+def _graph_nodes(agent) -> list:
+    """Nodes of a graph workflow, plus the children of its dynamic orchestrator nodes."""
+    graph = _graph(agent)
+    if not graph:
+        return []
+    nodes = [n for n in graph.nodes if n.name != "__START__"]
+    for n in list(nodes):
+        nodes += [c for c in _DYNAMIC_CHILDREN.get(n.name, []) if c not in nodes]
+    return nodes
+
+
+def _children(agent) -> list:
+    """Sub-agents, or the nodes of a graph workflow."""
+    return list(getattr(agent, "sub_agents", None) or []) + _graph_nodes(agent)
+
+
+def graph_edges(agent) -> list[dict]:
+    """Edges of a graph-based Workflow: [{from, to, route}] ("START" for the entry)."""
+    graph = _graph(agent)
+    if not graph:
+        return []
+    def name(n):
+        return "START" if n.name == "__START__" else n.name
+    edges: dict[tuple, dict] = {}
+    for e in graph.edges:
+        key = (name(e.from_node), name(e.to_node))
+        routes = e.route if isinstance(e.route, list) else ([e.route] if e.route is not None else [])
+        entry = edges.setdefault(key, {"from": key[0], "to": key[1], "route": []})
+        entry["route"] += [str(r) for r in routes]
+    result = [{**e, "route": ", ".join(e["route"]) or None} for e in edges.values()]
+    for n in graph.nodes:
+        for child in _DYNAMIC_CHILDREN.get(n.name, []):
+            result.append({"from": n.name, "to": child.name, "route": None, "dynamic": True})
+    return result
+
+
+def _descendants(agent) -> list[str]:
     names: list[str] = []
-    for sub in agent.sub_agents:
+    for sub in _children(agent):
         names.append(sub.name)
         names.extend(_descendants(sub))
     return names
@@ -44,7 +98,7 @@ def _descendants(agent: BaseAgent) -> list[str]:
 def _member(agent: BaseAgent, role: str, group: dict | None = None) -> dict:
     return {
         "name": agent.name,
-        "description": agent.description,
+        "description": _node_description(agent),
         "role": role,
         "group": group,
         "aliases": _descendants(agent),
@@ -69,7 +123,7 @@ def _remote_members(root: BaseAgent) -> list[dict]:
     stack = [root]
     while stack:
         agent = stack.pop()
-        stack.extend(agent.sub_agents)
+        stack.extend(_children(agent))
         for tool in getattr(agent, "tools", None) or []:
             tool_name = getattr(tool, "__name__", None) or getattr(tool, "name", None)
             remote = _EXTERNAL_TOOLS.get(tool_name)
@@ -95,6 +149,10 @@ def _remote_members(root: BaseAgent) -> list[dict]:
 
 def team_members(root: BaseAgent) -> list[dict]:
     """Return the members of the team rooted at *root* (plus external A2A agents it uses)."""
+    if _graph(root):
+        return [
+            {**_member(n, "node"), "node_type": type(n).__name__} for n in _graph_nodes(root)
+        ] + _remote_members(root)
     if not isinstance(root, LlmAgent):
         return _workflow_steps(root, None) + _remote_members(root)
     members = [{**_member(root, "lead"), "aliases": []}]
@@ -142,6 +200,18 @@ def _callbacks(agent: BaseAgent) -> list[dict]:
     return found
 
 
+def _node_description(agent) -> str:
+    """Description of an agent or graph node (function nodes: first docstring line)."""
+    if getattr(agent, "description", None):
+        return agent.description
+    kind = type(agent).__name__
+    if kind == "JoinNode":
+        return "Waits for all incoming branches, then passes {node_name: output} on."
+    func = getattr(agent, "_func", None) or getattr(agent, "func", None)
+    doc = getattr(func, "__doc__", None) if callable(func) else None
+    return (doc or "").strip().split("\n")[0]
+
+
 def _external_node(remote: str) -> dict:
     meta = EXTERNAL_AGENTS[remote]
     return {
@@ -158,7 +228,7 @@ def _external_node(remote: str) -> dict:
 
 def _transfer_targets(agent: BaseAgent, parent: BaseAgent | None) -> list[str]:
     """Agents an LlmAgent may hand the conversation to with transfer_to_agent."""
-    if not isinstance(agent, LlmAgent):
+    if not isinstance(agent, LlmAgent) or parent is None and not agent.sub_agents:
         return []
     targets = [sub.name for sub in agent.sub_agents]
     if parent is not None and isinstance(parent, LlmAgent):
@@ -182,8 +252,9 @@ def topology(agent: BaseAgent, parent: BaseAgent | None = None) -> dict:
         "name": agent.name,
         "type": _agent_type(agent),
         "model": _model_name(agent),
-        "description": agent.description,
+        "description": _node_description(agent),
         "output_key": getattr(agent, "output_key", None),
+        "output_schema": getattr(getattr(agent, "output_schema", None), "__name__", None),
         "max_iterations": getattr(agent, "max_iterations", None),
         "transfers_to": _transfer_targets(agent, parent),
         "callbacks": _callbacks(agent),
@@ -191,8 +262,15 @@ def topology(agent: BaseAgent, parent: BaseAgent | None = None) -> dict:
         "children": [],
     }
     kind = _workflow_kind(agent)
-    for i, sub in enumerate(agent.sub_agents, 1):
+    for i, sub in enumerate(getattr(agent, "sub_agents", None) or [], 1):
         node["children"].append({"edge": kind or "transfer", "order": i, "node": topology(sub, agent)})
+    if _graph(agent):
+        node["graph_edges"] = graph_edges(agent)
+        dynamic = {c.name for kids in _DYNAMIC_CHILDREN.values() for c in kids}
+        for i, sub in enumerate(n for n in _graph_nodes(agent) if n.name not in dynamic):
+            node["children"].append({"edge": "graph", "order": i + 1, "node": topology(sub, None)})
+    for i, child in enumerate(_DYNAMIC_CHILDREN.get(agent.name, []), 1):
+        node["children"].append({"edge": "run_node", "order": i, "node": topology(child, None)})
 
     for tool in getattr(agent, "tools", None) or []:
         if isinstance(tool, AgentTool):

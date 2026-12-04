@@ -1,0 +1,4 @@
+google-adk[a2a]==2.15.1
+# Same A2A SDK as the study assistant (0.3.x protocol; 1.x changed the AgentCard model)
+a2a-sdk==0.3.26
+uvicorn>=0.30

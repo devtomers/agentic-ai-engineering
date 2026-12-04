@@ -96,6 +96,11 @@ TEAM_MAX_EXTERNAL: int = int(os.getenv("TEAM_MAX_EXTERNAL", "2"))
 KARP_AGENT_CARD_URL: str = os.getenv(
     "KARP_AGENT_CARD_URL", "https://agents.souldriver.com.au/.well-known/agent-card.json"
 )
+# Summary Critic: the project's own evaluation agent, served over A2A as a separate service
+# (external_agents/summary_critic – locally a Docker container, or a Hugging Face Space).
+SUMMARY_CRITIC_CARD_URL: str = os.getenv(
+    "SUMMARY_CRITIC_CARD_URL", "http://localhost:8001/.well-known/agent-card.json"
+)
 # Seconds to wait for an answer (a fact-check takes 10-45 s).
 A2A_TIMEOUT: float = float(os.getenv("A2A_TIMEOUT", "120"))
 

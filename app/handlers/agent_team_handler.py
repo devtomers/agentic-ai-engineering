@@ -1,5 +1,7 @@
 """Handler for agent team management and orchestration."""
 
+import asyncio
+
 from collections.abc import AsyncGenerator
 
 import structlog
@@ -14,6 +16,7 @@ from app.agent_repo import get_agent
 from app.handlers.agent_team_app import create_agent_app
 from app.handlers.file_parts import file_to_part
 from app.handlers.event_presenter import CONFIRMATION_CALL, present_event
+from app.handlers.inspector import inspect_event
 from app.handlers.session_handler import SessionHandler
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
@@ -35,6 +38,14 @@ def build_runner(agent_app: App, session_handler: SessionHandler) -> Runner:
 
 # Sent instead of a visible user message when a new conversation starts, so the agent
 # introduces itself. Hidden again when a session's history is replayed.
+_SESSION_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+
+
+def _session_lock(app_name: str | None, session_id: str) -> asyncio.Lock:
+    """One lock per conversation, shared by all WebSocket connections of this server."""
+    return _SESSION_LOCKS.setdefault((app_name or "", session_id), asyncio.Lock())
+
+
 INTRO_PROMPT = "Hello! Please introduce yourself briefly."
 _HIDDEN_PROMPTS = {INTRO_PROMPT, "Hello!"}
 TITLE_KEY = "session_title"
@@ -263,20 +274,34 @@ class AgentTeamHandler:
         if not self.runner or not self.session_id:
             raise RuntimeError("Agent team runner has not been created yet.")
 
-        try:
-            async for event in self.runner.run_async(
-                user_id=config.USER_ID,
-                session_id=self.session_id,
-                new_message=content,
-                state_delta=state_delta,
-            ):
-                for message in present_event(event):
-                    yield message
+        # One run per conversation at a time: two windows on the same session would
+        # otherwise write conflicting events (the session store rejects the second).
+        lock = _session_lock(self.app_name, self.session_id)
+        if lock.locked():
+            yield {"type": "activity", "author": "system",
+                   "content": "⏳ This conversation is busy in another window – waiting until it is done…"}
+        async with lock:
+            try:
+                async for event in self.runner.run_async(
+                    user_id=config.USER_ID,
+                    session_id=self.session_id,
+                    new_message=content,
+                    state_delta=state_delta,
+                ):
+                    for message in present_event(event):
+                        yield message
+                    if not event.partial:
+                        # Raw view of the event for the Inspector (Events / Timeline tabs).
+                        yield {"type": "inspect", "event": inspect_event(event)}
 
-        except Exception as e:
-            logger.error("Streaming error", error=str(e))
-            yield {"type": "error", "author": "system", "content": str(e)}
-            return
+            except Exception as e:
+                logger.error("Streaming error", error=str(e), error_type=type(e).__name__)
+                text = str(e)
+                if type(e).__name__ == "StaleSessionError" or "stale session" in text:
+                    text = ("This conversation was changed in another window at the same time. "
+                            "Reopen the tab (or reload the page) to see the current state, then send again.")
+                yield {"type": "error", "author": "system", "content": text}
+                return
 
         await self._log_session()
     

@@ -242,11 +242,37 @@ Where sessions are stored is set by `SESSION_BACKEND`:
 
 The open tabs are remembered in the browser (`localStorage`); the conversations themselves are on the server. The REST API offers `GET /api/v1/sessions` (all conversations) and `DELETE /api/v1/sessions?agent_id=…&session_id=…`.
 
-### 6.2 Run with Docker
+**One run per conversation:** if the same conversation is open in two windows and both send at the same time, the second one waits (*"This conversation is busy in another window…"*) instead of writing conflicting events. Should it still happen (e.g. on several Cloud Run instances), the chat asks you to reopen the tab.
+
+### 6.2 Inspector: events, state and session
+
+The **🔍 Inspector** bar at the bottom of the window opens a drawer (click it, **Ctrl+`** or **Alt+I**; drag its top edge to resize). It shows the raw view of the open conversation – what ADK really stored – and updates live while a request runs:
+
+| Tab | What you see |
+|---|---|
+| **📜 Events** | Every ADK event, grouped by request: time since the request started, author, kinds (`text`, `call`, `result`, `transfer`, `state`, `approval`, `artifact`, `file`, `thought`, `error`), a summary and the tokens. Click a row for its JSON. Search, filter by agent and kind, **⬇ JSONL** exports the log. |
+| **🧠 State** | `session.state` as a tree. Keys changed in the last request are highlighted, each key is tagged (`settings`, `session`, `temp`, `user`, `app`). On the right: every `state_delta`, newest first – e.g. `output_key` results, the board, the plan, the session title. |
+| **🗂 Session** | Session ID, agent, app name, user, storage (SQLite / Agent Runtime / in memory), last update, number of requests and events, total tokens, artifacts, a link to the raw JSON. |
+| **⏱ Timeline** | One request as bars: when each agent worked (from the event timestamps) and how long each tool call took – striped bars for AgentTools and A2A calls, so parallel calls and slow steps are visible. |
+
+Long texts, tool arguments and results are shortened and file contents are never sent back. The data comes from `GET /api/v1/inspect?agent_id=…&session_id=…` (`app/handlers/inspector.py`) and from `inspect` messages during a run.
+
+### 6.3 Run with Docker
+
+The app and its own A2A agent (the **Summary Critic**, see 9.7) run as two containers:
 
 ```bash
+# 1. The Summary Critic (A2A service) on port 8001
+docker build -t summary-critic external_agents/summary_critic
+docker run -d --name summary-critic -p 8001:7860 --env-file .env \
+  -e PUBLIC_URL=http://localhost:8001 \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/creds.json \
+  -v $HOME/.config/gcloud/application_default_credentials.json:/creds.json:ro \
+  summary-critic
+
+# 2. The study assistant on port 8080
 docker build -t agentic-ai-engineering -f deploy/Dockerfile .
-docker run -d --name agentic-ai -p 8080:8080 --env-file .env \
+docker run -d --name agentic-ai --network host --env-file .env \
   -e GOOGLE_APPLICATION_CREDENTIALS=$HOME/.config/gcloud/application_default_credentials.json \
   -v $HOME/.config/gcloud/application_default_credentials.json:$HOME/.config/gcloud/application_default_credentials.json:ro \
   -v "$(pwd)/data:/app/data" \
@@ -254,6 +280,8 @@ docker run -d --name agentic-ai -p 8080:8080 --env-file .env \
 ```
 
 The app then runs on **http://localhost:8080**. The `data` volume keeps the SQLite sessions when the container is rebuilt; `data/` is in `.gitignore`.
+
+**Why `--network host`:** ADK's `RemoteA2aAgent` only accepts agent cards over **https** or plain http on **localhost** (a security rule). With host networking the app reaches the critic at `http://localhost:8001`. Without Docker (`uvicorn`), that works directly. On Cloud Run / Hugging Face the critic has an https URL – set `SUMMARY_CRITIC_CARD_URL` to it.
 
 ## 7. Working with Claude Code
 
@@ -313,11 +341,14 @@ To try the tools interactively, run `npx @modelcontextprotocol/inspector` and co
 
 ## 9. Agents and Agent Teams
 
-Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) and an **external agent reached over A2A** (🌐 KARP Fact-Checker, see 9.5), the app contains four multi-agent systems. Each one shows a different level of how dynamic the collaboration is:
+Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) and an **external agent reached over A2A** (🌐 KARP Fact-Checker, see 9.5), the app contains several multi-agent systems. Each one shows a different level of how dynamic the collaboration is:
 
 | Level | Agent | Pattern (ADK) | Who decides what happens? |
 |---|---|---|---|
-| 1 | 📄 **Report Writer** | `SequentialAgent` → `ParallelAgent` (web + course research) → `LoopAgent` (writer ⇄ critic) → PDF | The code: always the same steps |
+| 1 | 📄 **Report Writer** | Template workflow agents: `SequentialAgent` → `ParallelAgent` (web + course research) → `LoopAgent` (writer ⇄ critic) → PDF | The code: always the same steps |
+| 1 | 🕸️ **Report Graph** | Graph-based `Workflow`: nodes + edges, `JoinNode`, conditional route `revise` / `approved` (cycle) → PDF | The graph: predefined paths, the route picks one |
+| 1 | 🧪 **Summarize + Evaluate** | `SequentialAgent`: Summarizer → evaluator that calls the **own A2A agent** Summary Critic | The code; the evaluation runs outside the app |
+| 3 | 🧬 **Deep Research** | Dynamic workflow: orchestrator node with `ctx.run_node()` – plan, parallel fan-out, gap-check loop, synthesis | The code at runtime: loops, branches and parallelism in Python |
 | 2 | 🎓 **Study Team** | Coordinator `LlmAgent` with `sub_agents` (transfer) | The model picks *which* expert answers |
 | 3 | 🧠 **Orchestrator** | Workers as `AgentTool`s, `record_plan`, parallel calls | The model plans the steps, delegates, checks and re-plans |
 | 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | The model *creates* new specialists |
@@ -330,6 +361,9 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 | Welcome, Summarizer, Researcher, Course Expert, Tutor | 🤖 Agents · Assistants | – | – |
 | 🌐 KARP Fact-Checker | 🤖 Agents · External agents | `fact_checker_agent` (lead) + 🌐 KARP (`A2A remote`) | External agents |
 | 📄 Report Writer | 👥 Teams · L1 | 5 steps in ParallelAgent / LoopAgent / SequentialAgent boxes | – |
+| 🕸️ Report Graph | 👥 Teams · L1 | the real graph: START, agent ○ / function □ / JoinNode ◇ nodes, edges with routes, the `revise` cycle | – |
+| 🧪 Summarize + Evaluate | 👥 Teams · L1 | Summarizer → Summary Evaluator + 🧪 Summary Critic (`A2A remote`) | External agents |
+| 🧬 Deep Research | 👥 Teams · L3 | orchestrator node → its `ctx.run_node` children (dashed): planner, researcher, gap_checker, synthesizer | – |
 | 🎓 Study Team | 👥 Teams · L2 | coordinator + 6 sub-agents (incl. `fact_checker`) + 🌐 KARP | External agents |
 | 🧠 Orchestrator | 👥 Teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
 | 🤝 Peer Team | 👥 Teams · L5 | entry + 6 peers (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
@@ -339,7 +373,7 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 - **Layout:** teams with a lead are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring next to the agent that calls them. The Report Writer (Level 1) is drawn as a top-down pipeline: `⇉ parallel` → `🔁 loop ×3` → `→ step`.
 - **Live states:** a node pulses green while it works, amber while it waits for your approval, gets a ✓ when done and turns red when blocked; idle nodes are faded. Hover a node for its role and what it is doing, click 🌐 KARP for its agent card.
 - **What happened:** every handoff (green), worker call (violet), new specialist (orange) and external A2A call (blue) of the current request is drawn as a numbered arrow; the newest one is animated. A specialist created at runtime appears as a new ✨ node and goes away when you send the next request.
-- **Now:** under the graph, one line per active member – what it is doing right now.
+- **🕘 Activity:** under the graph, everything the agents did in this conversation – newest on top, grouped by request (*Introduction*, *Request 1 · “…”*, …), with time, agent and what it did (took over, delegated, asked KARP, posted to the board, finished, needs you, your decision). Past requests stay in the list and it is rebuilt when you reopen the tab; the agent that is working right now is highlighted.
 - **Members:** small chips with their state (the static structure is in 🗺 Topology).
 - **✋ Your decisions:** every approval card of the request with your answer – ⏳ waiting, ✅ approved, ⛔ rejected or ⏭ not answered; the waiting member shows *needs you* and then *approved by you* or *rejected by you*.
 - **Level 3:** the orchestrator's plan; the step that is running is highlighted and finished steps get a ✓. **Level 5:** the shared board with the notes the peers posted.
@@ -526,3 +560,63 @@ This app uses a real public A2A agent: **KARP Research by SoulDriver** (Australi
 **Configuration** (`.env`): `TEAM_EXTERNAL_MODE` (`off` / `ask` / `auto`), `TEAM_MAX_EXTERNAL` (0–5), `KARP_AGENT_CARD_URL`, `A2A_TIMEOUT` (seconds, default 120).
 
 The code: `app/agent_repo/external/karp.py` (`ask_karp`, the `RemoteA2aAgent` per skill, result conversion), `app/agent_repo/fact_checker_agent/` and `check_external_allowed` in `app/agent_repo/team_controls.py`.
+
+### 9.6 How the Report Graph works (graph-based workflow)
+
+The same task as the Report Writer, but defined as an explicit **directed graph** with the ADK 2 `Workflow` class (`app/agent_repo/report_graph/`):
+
+```text
+START → prepare_topic ─┬→ web_research ───┐
+                       └→ course_research ┴→ research_join (JoinNode) → collect_research
+→ draft_writer → keep_draft → critic → review_gate ─ "revise"   → draft_writer   (cycle, max. 3 rounds)
+                                                   └ "approved" → publish_pdf
+```
+
+- **Nodes** are LLM agents (`web_research`, `course_research`, `draft_writer`, `critic`), plain Python **function nodes** (`prepare_topic`, `collect_research`, `keep_draft`, `review_gate`, `publish_pdf`) and a **`JoinNode`** that waits for both parallel branches and passes `{node_name: output}` on.
+- **Data flows as node outputs** (`Event(output=…)`): each node's output is the next node's input. Function nodes keep the research and the draft in `ctx.state`.
+- **Data contract:** `critic` has an `output_schema` (`approved`, `issues`).
+- **Conditional routing:** `review_gate` returns `Event(route="revise")` or `Event(route="approved")`; the edge map `{ "revise": draft_writer, "approved": publish_pdf }` picks the next node. `revise` goes back to an earlier node – a cycle – and stops after 3 rounds.
+
+In the chat, function nodes and structured outputs appear as status lines (*🧐 Critic: ✗ not approved – 3 issues*, *⚙️ Review Gate → route revise*); the panel draws the graph from `GET /api/v1/agents` (`graph` = the real edges) and numbers the path the request took.
+
+### 9.7 Summarize + Evaluate: our own external agent via A2A
+
+The lecture exercise *"implement an evaluation/critique agent for your summarizer agent as external agent … add it as evaluation after the summarizer"*:
+
+- **The external agent:** `external_agents/summary_critic/` – an ADK `LlmAgent` with an `output_schema` (verdict, overall score, coverage / faithfulness / conciseness / clarity, strengths, issues, unsupported claims), published with **`to_a2a()`** and its own **agent card** (`/.well-known/agent-card.json`, skill `evaluate_summary`). It has its own `Dockerfile`, `requirements.txt` and a Hugging Face Spaces `README.md` – it is a separate service that knows nothing about this app.
+- **The team:** 🧪 **Summarize + Evaluate** (`app/agent_repo/summary_team/`) is a `SequentialAgent`: the Summarizer writes the summary (`output_key="summary"`), then the Summary Evaluator calls `ask_summary_critic(summary, source)`, which uses ADK's `RemoteA2aAgent` with the critic's agent card URL (`SUMMARY_CRITIC_CARD_URL`). The call passes the same **🌐 External agents** setting as KARP (default *Ask me*), because the summary and its source leave the app.
+- **Seeing it:** the panel shows 🧪 Summary Critic outside the app; click it for its live agent card. `GET /api/v1/external-agents` lists it next to KARP.
+
+**Deploy the critic to Hugging Face Spaces:** create a Space with SDK **Docker**, add the secret `GOOGLE_API_KEY` (a Gemini API key) and the variable `PUBLIC_URL=https://<user>-summary-critic.hf.space`, and push the files of `external_agents/summary_critic/`. Then set `SUMMARY_CRITIC_CARD_URL=https://<user>-summary-critic.hf.space/.well-known/agent-card.json` for the app. Details: `external_agents/summary_critic/README.md`.
+
+### 9.8 How Deep Research works (dynamic workflow)
+
+The control flow is **plain Python** instead of graph edges (`app/agent_repo/deep_research/`). One orchestrator node (`@node(rerun_on_resume=True)`) runs child nodes with `await ctx.run_node(...)`:
+
+```text
+plan    = run_node(planner)                         # 2-4 sub-questions (output_schema), decided by the LLM
+answers = gather(run_node(researcher, q) for q …)    # one parallel run per question (use_sub_branch=True)
+loop max. 2×: gaps = run_node(gap_checker, answers)  # complete? follow-up questions?
+              if not complete: answers += gather(…)  # more parallel research
+return run_node(synthesizer, answers)                # the final answer
+```
+
+- **Runtime routing:** how many researchers run, and whether there is a follow-up round, is decided while the workflow runs.
+- **Direct data passing:** `ctx.run_node()` returns the child's output to the orchestrator – no state needed.
+- **Checkpointing:** with `rerun_on_resume=True`, a resumed workflow skips children that already finished.
+
+The children are not graph edges, so the module registers them (`register_dynamic_children`) for the panel and 🗺 Topology, where they appear as dashed `run_node` edges; the panel numbers every child run (e.g. three parallel researcher runs).
+
+### 9.9 Team structures of the lecture and where to find them
+
+The lecture *Agentic AI Ops – Engineering Agentic AI Systems Across the Full Operational Lifecycle* (chapter 3) presents these structures:
+
+| Structure (lecture) | In this app |
+|---|---|
+| Collaborative workflow (coordinator + sub-agents, results return to the coordinator) | 🧠 Orchestrator (sub-agents as `AgentTool`s); 🎓 Study Team (coordinator with transfer) |
+| Graph-based workflow (`Workflow`, edges, routes, `JoinNode`, cycles) | 🕸️ Report Graph |
+| Dynamic workflow (`ctx.run_node`, runtime routing, checkpointing) | 🧬 Deep Research |
+| Communication with external agents via A2A | 🌐 KARP (another organisation) and 🧪 Summary Critic (own A2A service) |
+| `RoutedAgent` | not yet – Python ADK (2.15 / 2.16) has no `RoutedAgent`, it exists only in ADK TypeScript |
+
+Template workflow agents (📄 Report Writer) and the self-organizing 🤝 Peer Team go beyond the lecture's list.

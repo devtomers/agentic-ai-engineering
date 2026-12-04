@@ -13,15 +13,18 @@ Agent levels (how dynamic the collaboration is):
 from google.adk.agents import BaseAgent
 
 from app.agent_repo.course_expert_agent import course_expert_agent
+from app.agent_repo.deep_research import deep_research
 from app.agent_repo.fact_checker_agent import fact_checker_agent
 from app.agent_repo.greeting_agent import greeting_agent
 from app.agent_repo.orchestrator_agent import orchestrator_agent
 from app.agent_repo.peer_team import peer_team
 from app.agent_repo.report_agent import report_agent
+from app.agent_repo.report_graph import report_graph
 from app.agent_repo.researcher_agent import researcher_agent
 from app.agent_repo.study_team import study_team
 from app.agent_repo.summarizer_agent import summarizer_agent
-from app.agent_repo.team_structure import team_members
+from app.agent_repo.summary_team import summary_team
+from app.agent_repo.team_structure import graph_edges, team_members
 from app.agent_repo.tutor_agent import tutor_agent
 
 # Optional UI capability flags an entry may set to True.
@@ -82,6 +85,31 @@ AGENT_REGISTRY: dict[str, dict] = {
         "icon": "📄",
         "level": 1,
         "has_artifacts": True,
+    },
+    "report_graph": {
+        "agent": report_graph,
+        "label": "Report Graph",
+        "description": "Level 1 · graph-based workflow: parallel research → JoinNode → write ⇄ review (conditional route) → PDF.",
+        "icon": "🕸️",
+        "level": 1,
+        "has_artifacts": True,
+    },
+    "summary_team": {
+        "agent": summary_team,
+        "label": "Summarize + Evaluate",
+        "description": "Level 1 · fixed workflow + own A2A agent: Summarizer → external Summary Critic evaluates the summary.",
+        "icon": "🧪",
+        "level": 1,
+        "has_upload": True,
+        "has_artifacts": True,
+        "team_controls": ["external"],
+    },
+    "deep_research": {
+        "agent": deep_research,
+        "label": "Deep Research",
+        "description": "Level 3 · dynamic workflow: code decides at runtime – plan → parallel research → gap-check loop → synthesis.",
+        "icon": "🧬",
+        "level": 3,
     },
     "study_team": {
         "agent": study_team,
@@ -145,5 +173,8 @@ def list_agents() -> list[dict]:
                 entry[key] = meta[key]
         if "level" in meta or meta.get("external"):
             entry["members"] = team_members(meta["agent"])
+            edges = graph_edges(meta["agent"])
+            if edges:
+                entry["graph"] = edges
         agents.append(entry)
     return agents

@@ -224,6 +224,7 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `OTEL_TRACES_SAMPLER_RATIO` | `1.0` | Share of requests that are traced |
 | `TEAM_SPAWN_MODE` / `TEAM_HANDOFF_MODE` | `ask` / `auto` | Defaults for the agent team controls (`off`, `ask`, `auto`); users can change them in the Team panel. More limits: `TEAM_MAX_WORKER_CALLS`, `TEAM_MAX_SPAWNS`, `TEAM_SPAWN_TOOLS`, `TEAM_MAX_HANDOFFS` (see `.env.example`) |
 | `TEAM_EXTERNAL_MODE` | `ask` | May agents call the external A2A agent KARP (`off`, `ask`, `auto`)? Calls send text to SoulDriver; Cloud Run's default egress reaches it. Also `TEAM_MAX_EXTERNAL`, `KARP_AGENT_CARD_URL`, `A2A_TIMEOUT` |
+| `SUMMARY_CRITIC_CARD_URL` | `http://localhost:8001/…` | Agent card of the own A2A agent Summary Critic (`external_agents/summary_critic`). On Cloud Run it must be an **https** URL, e.g. the Hugging Face Space: `https://<user>-summary-critic.hf.space/.well-known/agent-card.json` |
 | `MCP_API_KEY` | *(commented out)* | API key for the MCP server at `/mcp`; without it the MCP endpoint is disabled on Cloud Run. Create it with `openssl rand -hex 32 \| gcloud secrets create mcp-api-key --data-file=-`, grant the runtime service account `roles/secretmanager.secretAccessor` on it, then uncomment the entry in `service.yaml` |
 
 **Not set in `deploy/service.yaml`**, so the app's defaults from `app/config.py` apply. To change one, add it to the `env:` list in `deploy/service.yaml`:

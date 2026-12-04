@@ -51,7 +51,7 @@ const TEAM_SETTINGS_KEY = "teamSettings";
 
 // Icons for team members that are not registered agents (e.g. "researcher", "report_critic").
 const MEMBER_ICONS = [
-  ["karp", "\uD83C\uDF10"], ["fact_checker", "\uD83C\uDF10"], ["specialist_", "\u2728"], ["publisher", "\uD83D\uDCC4"], ["report_writer", "\uD83D\uDCC4"],
+  ["summary_critic", "\uD83E\uDDEA"], ["karp", "\uD83C\uDF10"], ["fact_checker", "\uD83C\uDF10"], ["specialist_", "\u2728"], ["publisher", "\uD83D\uDCC4"], ["report_writer", "\uD83D\uDCC4"],
   ["report_pipeline", "\uD83D\uDCC4"], ["critic", "\uD83E\uDDD0"],
   ["writer", "\u270D\uFE0F"], ["course", "\uD83D\uDCDA"], ["research", "\uD83D\uDD0E"],
   ["summarizer", "\uD83D\uDCDD"], ["tutor", "\uD83E\uDDD1\u200D\uD83C\uDFEB"],
@@ -454,6 +454,7 @@ function handleServerMessage(data) {
     return;
   }
 
+  if (data.type === "inspect") { onInspectEvent(data.event); return; }
   if (data.type === "team")  { handleTeamUpdate(data); return; }
   if (data.type === "plan")  { handleTeamPlan(data.steps || []); return; }
   if (data.type === "board") { handleTeamBoard(data); return; }
@@ -461,6 +462,7 @@ function handleServerMessage(data) {
   if (data.type === "done") {
     isRunning = false;
     teamRunEnded();
+    refreshInspector();  // the stored session is complete now (incl. your message, final state)
     typingEl.classList.remove("visible");
     currentAgentBubble = null;
     sendBtn.disabled = false;
@@ -540,7 +542,7 @@ function sendMessage() {
       return { name: f.name, mime: f.mime, data: f.base64 };
     });
   }
-  teamRunStarted(true);  // a new request: specialists of the last one go away
+  teamRunStarted(true, text || (hasFiles ? pendingFiles.map(function (f) { return f.name; }).join(", ") : ""));  // a new request
   isRunning = true;
   setTabTitleIfEmpty(text || (hasFiles ? pendingFiles[0].name : ""));
   ws.send(JSON.stringify(payload));
@@ -683,7 +685,8 @@ function answerConfirmation(el, id, confirmed) {
 var teamPanel = document.getElementById("team-panel");
 var tpGraphEl = document.getElementById("tp-graph");
 var tpChipsEl = document.getElementById("tp-chips");
-var tpNowEl = document.getElementById("tp-now");
+var tpFeedEl = document.getElementById("tp-feed");
+var TP_FEED_MAX = 300;
 var tpStatusEl = document.getElementById("tp-status");
 var tpStatsEl = document.getElementById("tp-stats");
 var tpPlanSection = document.getElementById("tp-plan-section");
@@ -693,16 +696,17 @@ var tpBoardEl = document.getElementById("tp-board");
 var tpBoardCountEl = document.getElementById("tp-board-count");
 
 var TP_STATE_LABELS = { idle: "idle", working: "working", waiting: "needs you", done: "done", blocked: "blocked" };
-var TP_ROLE_LABELS = { lead: "lead", member: "sub-agent", tool: "AgentTool", step: "step", specialist: "new", remote: "A2A remote" };
+var TP_ROLE_LABELS = { lead: "lead", member: "sub-agent", tool: "AgentTool", step: "step", specialist: "new", remote: "A2A remote", node: "graph node" };
 var TP_ROLE_HINTS = {
   lead: "Receives the request and decides what happens",
   member: "Sub-agent: gets the conversation via transfer_to_agent",
   tool: "Worker called as a tool (AgentTool); returns its result to the lead",
   step: "Step of a workflow agent: runs in a fixed order",
   specialist: "Created at runtime by spawn_specialist",
-  remote: "External agent of another organisation, reached over A2A – click for its agent card",
+  remote: "External agent of another organisation, reached over A2A \u2013 click for its agent card",
+  node: "Node of a graph-based Workflow: runs when an edge into it fires",
 };
-var TP_FLOW_KINDS = { handoff: "handoff", delegate: "delegate", spawn: "spawn", external: "external" };
+var TP_FLOW_KINDS = { handoff: "handoff", delegate: "delegate", spawn: "spawn", external: "external", graph: "graph" };
 var TP_W = 320, TP_H = 300;
 
 var team = null;  // live state of the selected team, or null for single agents
@@ -724,6 +728,9 @@ function setupTeamPanel(agentMeta) {
     approvals: [],   // {id, hint, decision: null | true | false | "skipped"}
     plan: [],
     board: [],
+    feed: [],        // activity list of the whole conversation (kept across requests)
+    graph: agentMeta.graph || null,  // edges of a graph-based Workflow [{from, to, route}]
+    requestNo: 0,
     running: false,
   };
   document.getElementById("tp-team-icon").textContent = agentMeta.icon;
@@ -765,6 +772,26 @@ function handleTeamUpdate(data) {
   if (!member) member = findTeamMember(data.agent);
   if (!member) return;  // e.g. an internal tool of a worker
   if (data.call_id) team.calls[data.call_id] = member;
+  // A new run of a graph node (not the next event of a run that is still going):
+  var newRun = member.state !== "working" && member.state !== "waiting";
+  if (team.graph && newRun && (data.state === "working" || data.state === "done")) {
+    // A graph node starts: the arrow comes from the predecessor that finished most recently.
+    var preds = team.graph.filter(function (e) { return e.to === member.name; }).map(function (e) { return e; });
+    var best = null;
+    preds.forEach(function (e) {
+      var from = e.from === "START" ? null : findTeamMember(e.from);
+      if (!from) return;
+      if (e.dynamic) {
+        // ctx.run_node(): the orchestrator is running while its children run
+        best = { m: from, e: e };
+        if (from.state !== "working") { from.state = "working"; from.detail = "orchestrates (ctx.run_node)"; }
+        return;
+      }
+      if (from.updatedAt && (!best || (!best.e.dynamic && from.updatedAt > best.m.updatedAt))) best = { m: from, e: e };
+    });
+    if (best) team.flows.push({ from: best.m.name, to: member.name, kind: best.e.dynamic ? "delegate" : "graph", route: best.e.route });
+  }
+  member.updatedAt = Date.now() + Math.random();
   if (data.kind && data.state === "working") {
     team.stats[data.kind] += 1;
     var from = findTeamMember(data.via);
@@ -773,6 +800,7 @@ function handleTeamUpdate(data) {
 
   member.state = data.state;
   member.detail = data.detail || (data.state === "done" ? "finished" : member.detail);
+  addFeed(member, data.state, data.state === "done" && !data.detail ? "finished" : data.detail, data.ts, data.kind);
   if (data.state === "waiting") {
     member.approvalId = (team.approvals[team.approvals.length - 1] || {}).id;
     var known = team.approvals.find(function (a) { return a.id === member.approvalId; });
@@ -790,6 +818,14 @@ function recordApproval(id, hint, decision) {
     team.approvals.push(entry);
   }
   if (hint) entry.hint = hint;
+  if (entry.decision === null && (decision === null || decision === undefined) && !entry.logged) {
+    entry.logged = true;
+    addFeed(null, "waiting", "\u270B approval needed: " + entry.hint);
+  }
+  if (decision !== null && decision !== undefined && entry.decision !== decision) {
+    addFeed(null, decision === true ? "done" : "blocked",
+      (decision === true ? "\u2705 You approved: " : decision === false ? "\u26D4 You rejected: " : "\u23ED Not answered: ") + entry.hint);
+  }
   if (decision !== null && decision !== undefined) {
     entry.decision = decision;
     team.members.forEach(function (m) {
@@ -817,10 +853,28 @@ function handleTeamBoard(data) {
   renderTeamPanel();
 }
 
-/** A request starts (newRequest) or a paused one continues after an approval. */
-function teamRunStarted(newRequest) {
+/**
+ * One line in the activity list. member null = you / the system.
+ * Repeats (same agent, state and text) and streaming chatter are skipped.
+ */
+function addFeed(member, state, text, ts, kind) {
+  if (!team || text === "writes") return;
+  var who = member ? member.name : "";
+  var last = team.feed.filter(function (f) { return !f.sep && f.who === who; }).pop();
+  if (last && last.state === state && last.text === (text || "")) return;
+  if (member && state === "idle") return;
+  team.feed.push({ who: who, label: member ? memberLabel(member) : "You", state: state, text: text || "",
+                   ts: ts || Date.now() / 1000, kind: kind || "", role: member ? member.role : "" });
+  if (team.feed.length > TP_FEED_MAX) team.feed.splice(0, team.feed.length - TP_FEED_MAX);
+}
+
+/** A request starts (newRequest, with your text) or a paused one continues after an approval. */
+function teamRunStarted(newRequest, text) {
   if (!team) return;
   if (newRequest) {
+    // text null = the agent's introduction (not counted as a request)
+    if (text !== null) team.requestNo += 1;
+    team.feed.push({ sep: true, intro: text === null, text: text || "", n: team.requestNo, ts: Date.now() / 1000 });
     // Specialists of the last request leave; everyone else is idle again.
     team.members = team.members.filter(function (m) { return !m.spawned; });
     team.members.forEach(function (m) { m.state = "idle"; m.detail = m.role === "remote" ? (m.provider || "") : ""; });
@@ -837,6 +891,14 @@ function teamRunStarted(newRequest) {
 
 function teamRunEnded() {
   if (!team) return;
+  var lastSep = team.feed.map(function (f) { return !!f.sep; }).lastIndexOf(true);
+  if (team.running && lastSep >= 0 && lastSep < team.feed.length - 1 &&
+      !team.members.some(function (m) { return m.state === "waiting"; })) {
+    var lastItem = team.feed[team.feed.length - 1];
+    var sepItem = team.feed[lastSep];
+    team.feed.push({ end: true, text: "\u2713 " + (sepItem.intro ? "Introduction" : "Request " + team.requestNo) + " finished",
+                     ts: lastItem.ts || Date.now() / 1000 });
+  }
   team.running = false;
   var waiting = team.members.some(function (m) { return m.state === "waiting"; });
   if (!waiting) {
@@ -859,6 +921,8 @@ function layoutTeam() {
   var lead = team.members.find(function (m) { return m.role === "lead"; });
   var remotes = team.members.filter(function (m) { return m.role === "remote"; });
 
+  if (team.graph) return withRemotes(layoutGraph());
+
   if (lead) {
     // Hub: lead in the middle, members on a ring, external agents outside.
     var cx = TP_W / 2, cy = TP_H / 2 - 6, R = remotes.length ? 92 : 108;
@@ -880,6 +944,22 @@ function layoutTeam() {
     return { pos: pos, edges: edges, labels: labels };
   }
 
+  return withRemotes(layoutWorkflow(labels));
+}
+
+/** External A2A agents of pipelines / graphs: to the right of the agent that calls them. */
+function withRemotes(L) {
+  team.members.filter(function (m) { return m.role === "remote"; }).forEach(function (m, i) {
+    var caller = (m.called_by || []).filter(function (n) { return L.pos[n]; })[0];
+    var c = caller ? L.pos[caller] : { x: TP_W - 60, y: 40 + i * 50 };
+    L.pos[m.name] = { x: Math.min(TP_W - 30, c.x + 95), y: c.y + (caller ? 0 : 0), r: 15 };
+    if (caller) L.edges.push({ from: caller, to: m.name, kind: "a2a" });
+  });
+  return L;
+}
+
+function layoutWorkflow(labels) {
+  var pos = {}, edges = [];
   // Workflow: one layer per step; parallel / loop steps side by side.
   var layers = [];
   team.members.filter(function (m) { return m.role === "step"; }).forEach(function (m) {
@@ -908,6 +988,41 @@ function layoutTeam() {
   return { pos: pos, edges: edges, labels: labels };
 }
 
+/** Graph workflow: layers by depth from START (back edges of cycles ignored), top-down. */
+function layoutGraph() {
+  var pos = {}, edges = [], labels = [], depth = { START: 0 }, order = ["START"];
+  var out = {};
+  team.graph.forEach(function (e) { (out[e.from] = out[e.from] || []).push(e); });
+  // Longest-path depth over the DAG part: DFS that skips edges back onto the current path.
+  var onPath = {};
+  function visit(n, d) {
+    if (onPath[n]) return;
+    if (depth[n] !== undefined && depth[n] >= d && n !== "START") return;
+    depth[n] = Math.max(depth[n] || 0, d);
+    onPath[n] = true;
+    (out[n] || []).forEach(function (e) { if (!onPath[e.to]) visit(e.to, d + 1); });
+    onPath[n] = false;
+  }
+  visit("START", 0);
+  var layers = {};
+  Object.keys(depth).forEach(function (n) { (layers[depth[n]] = layers[depth[n]] || []).push(n); });
+  var maxD = Math.max.apply(null, Object.keys(layers).map(Number));
+  var gap = 46, H = 40 + maxD * gap + 20;
+  Object.keys(layers).forEach(function (d) {
+    var row = layers[d];
+    row.forEach(function (n, i) {
+      // Rows with more than two nodes get their labels below (side labels would overlap)
+      pos[n] = { x: 60 + (i + 1) * (TP_W - 80) / (row.length + 1), y: 24 + Number(d) * gap, r: n === "START" ? 9 : 14,
+                 labelBelow: row.length > 2 };
+    });
+  });
+  team.graph.forEach(function (e) {
+    var back = depth[e.to] <= depth[e.from];
+    edges.push({ from: e.from, to: e.to, kind: e.dynamic ? "dynamic" : back ? "graph-back" : "graph", route: e.route });
+  });
+  return { pos: pos, edges: edges, labels: labels, height: H };
+}
+
 function svgPath(a, b, bend) {
   var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
   var sx = a.x + dx / len * (a.r + 2), sy = a.y + dy / len * (a.r + 2);
@@ -918,9 +1033,9 @@ function svgPath(a, b, bend) {
 }
 
 function renderTeamGraph() {
-  var L = layoutTeam(), pos = L.pos;
-  var svg = '<svg viewBox="0 0 ' + TP_W + " " + TP_H + '" class="tp-svg" role="img" aria-label="Live topology of the team">' +
-    "<defs>" + ["base", "handoff", "delegate", "spawn", "external"].map(function (k) {
+  var L = layoutTeam(), pos = L.pos, H = L.height || TP_H;
+  var svg = '<svg viewBox="0 0 ' + TP_W + " " + H + '" class="tp-svg" role="img" aria-label="Live topology of the team">' +
+    "<defs>" + ["base", "handoff", "delegate", "spawn", "external", "graph"].map(function (k) {
       return '<marker id="arr-' + k + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">' +
         '<path d="M0,0 L10,5 L0,10 z" class="arrow-' + k + '"/></marker>';
     }).join("") + "</defs>";
@@ -931,11 +1046,18 @@ function renderTeamGraph() {
   // Static structure (thin)
   L.edges.forEach(function (e) {
     if (!pos[e.from] || !pos[e.to]) return;
-    var p = svgPath(pos[e.from], pos[e.to], e.kind === "loop" ? 14 : 0);
+    var bend = e.kind === "loop" ? 14 : e.kind === "graph-back" ? -70 : 0;
+    var p = svgPath(pos[e.from], pos[e.to], bend);
     svg += '<path d="' + p.d + '" class="tp-edge edge-' + e.kind + '"' +
-      (e.kind === "step" || e.kind === "loop" ? ' marker-end="url(#arr-base)"' : "") +
+      (["step", "loop", "graph", "graph-back", "dynamic"].indexOf(e.kind) >= 0 ? ' marker-end="url(#arr-base)"' : "") +
       (e.kind === "loop" ? ' marker-start="url(#arr-base)"' : "") + "/>";
+    if (e.route) {
+      svg += '<text x="' + (p.mx + (e.kind === "graph-back" ? 4 : 6)).toFixed(1) + '" y="' + (p.my + 3).toFixed(1) + '" class="tp-route">' + escapeHtml(e.route) + "</text>";
+    }
   });
+  if (pos.START) {
+    svg += '<circle cx="' + pos.START.x + '" cy="' + pos.START.y + '" r="9" class="tp-start"/><text x="' + pos.START.x + '" y="' + (pos.START.y + 3) + '" class="tp-start-text">START</text>';
+  }
   // What actually happened in this request (numbered, newest animated)
   team.flows.forEach(function (f, i) {
     if (!pos[f.from] || !pos[f.to]) return;
@@ -955,10 +1077,11 @@ function renderTeamGraph() {
       "<title>" + escapeHtml(memberLabel(m) + " · " + (TP_ROLE_LABELS[m.role] || m.role) + " · " + (TP_STATE_LABELS[m.state] || m.state) +
         (m.detail ? "\n" + m.detail : "") + "\n" + (TP_ROLE_HINTS[m.role] || "")) + "</title>" +
       (m.state === "working" || m.state === "waiting" ? '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + (p.r + 4) + '" class="tp-pulse"/>' : "") +
-      '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + p.r + '" class="tp-dot"/>' +
-      '<text x="' + p.x + '" y="' + (p.y + 5) + '" class="tp-emoji" style="font-size:' + (p.r > 18 ? 17 : 13) + 'px">' + iconFor(m.name) + "</text>" +
+      nodeShape(m, p) +
+      '<text x="' + p.x + '" y="' + (p.y + 5) + '" class="tp-emoji" style="font-size:' + (p.r > 18 ? 17 : 13) + 'px">' + nodeIcon(m) + "</text>" +
       (m.state === "done" ? '<text x="' + (p.x + p.r - 2) + '" y="' + (p.y - p.r + 6) + '" class="tp-badge">✓</text>' : "") +
-      '<text x="' + p.x + '" y="' + (p.y + p.r + 11) + '" class="tp-label">' + escapeHtml(label) + "</text></g>";
+      (team.graph && !p.labelBelow ? '<text x="' + (p.x + p.r + 5) + '" y="' + (p.y + 3) + '" class="tp-label tp-label-side">' + escapeHtml(label) + "</text></g>"
+                  : '<text x="' + p.x + '" y="' + (p.y + p.r + 11) + '" class="tp-label">' + escapeHtml(label) + "</text></g>");
     m.isNew = false;
   });
   svg += "</svg>";
@@ -968,7 +1091,60 @@ function renderTeamGraph() {
   });
 }
 
+/** Circle for agents, rounded square for function nodes, diamond for JoinNodes. */
+function nodeShape(m, p) {
+  if (m.node_type === "FunctionNode") {
+    var s = p.r * 1.7;
+    return '<rect x="' + (p.x - s / 2) + '" y="' + (p.y - s / 2) + '" width="' + s + '" height="' + s + '" rx="5" class="tp-dot"/>';
+  }
+  if (m.node_type === "JoinNode") {
+    var d = p.r + 2;
+    return '<polygon points="' + p.x + "," + (p.y - d) + " " + (p.x + d) + "," + p.y + " " + p.x + "," + (p.y + d) + " " + (p.x - d) + "," + p.y + '" class="tp-dot"/>';
+  }
+  return '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + p.r + '" class="tp-dot"/>';
+}
+
+function nodeIcon(m) {
+  if (m.node_type === "FunctionNode") return "\u0192";
+  if (m.node_type === "JoinNode") return "\u22C8";
+  return iconFor(m.name);
+}
+
 // ── Panel rendering ─────────────────────────────────────────
+
+function feedTime(ts) {
+  return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+function renderTeamFeed() {
+  if (!team.feed.length) {
+    tpFeedEl.innerHTML = '<p class="tp-feed-empty">Nothing yet \u2013 send a message.</p>';
+    return;
+  }
+  var html = "";
+  // Which entry is the current one of each agent that is still active?
+  var liveIdx = {};
+  team.feed.forEach(function (f, i) { if (!f.sep && !f.end) liveIdx[f.who] = i; });
+  for (var i = team.feed.length - 1; i >= 0; i--) {
+    var f = team.feed[i];
+    if (f.sep) {
+      html += '<div class="tp-feed-sep">' + (f.intro ? "Introduction" : "Request " + f.n +
+        (f.text ? " \u00B7 \u201C" + escapeHtml(f.text.replace(/\s+/g, " ").slice(0, 60)) + "\u201D" : "")) + "</div>";
+      continue;
+    }
+    if (f.end) {
+      html += '<div class="tp-feed-end">' + escapeHtml(f.text) + '<span class="tp-feed-time">' + feedTime(f.ts) + "</span></div>";
+      continue;
+    }
+    var m = f.who ? findTeamMember(f.who) : null;
+    var live = m && liveIdx[f.who] === i && (m.state === "working" || m.state === "waiting");
+    html += '<div class="tp-feed-item state-' + f.state + (live ? " live" : "") + (f.who ? "" : " from-you") + '">' +
+      '<span class="tp-feed-time">' + feedTime(f.ts) + "</span>" +
+      '<span class="tp-feed-icon">' + (m ? nodeIcon(m) : f.who ? iconFor(f.who) : "\uD83D\uDE0A") + "</span>" +
+      '<span class="tp-feed-text"><b>' + escapeHtml(f.label) + "</b> " + escapeHtml(f.text || TP_STATE_LABELS[f.state] || f.state) + "</span></div>";
+  }
+  tpFeedEl.innerHTML = html;
+}
 
 function renderTeamPanel() {
   if (!team) return;
@@ -981,18 +1157,13 @@ function renderTeamPanel() {
     chip.className = "tp-chip state-" + m.state + " role-" + m.role;
     chip.title = memberLabel(m) + " · " + (TP_ROLE_LABELS[m.role] || m.role) + " · " + (TP_STATE_LABELS[m.state] || m.state) +
       (m.detail ? " – " + m.detail : "");
-    chip.textContent = iconFor(m.name) + " " + memberLabel(m);
+    chip.textContent = nodeIcon(m) + " " + memberLabel(m);
     if (m.role === "remote") chip.onclick = function () { showAgentCard(m.name); };
     tpChipsEl.appendChild(chip);
   });
 
-  // What is happening now
-  var active = team.members.filter(function (m) { return m.state === "working" || m.state === "waiting" || m.state === "blocked"; });
-  tpNowEl.innerHTML = active.map(function (m) {
-    return '<div class="tp-now-row state-' + m.state + '"><b>' + iconFor(m.name) + " " + escapeHtml(memberLabel(m)) + "</b> " +
-      escapeHtml(m.detail || TP_STATE_LABELS[m.state]) + "</div>";
-  }).join("");
-  tpNowEl.hidden = !active.length;
+  // Activity list: everything that happened in this conversation, newest first
+  renderTeamFeed();
 
   // Overall status
   var waiting = team.members.some(function (m) { return m.state === "waiting"; });
@@ -1276,6 +1447,7 @@ function onSessionOpened(data) {
 
   highlightAgent(data.agent_id);
   replayHistory(data.history || []);
+  loadInspector(data.agent_id, data.session_id);
   if (panelArtifacts.style.display !== "none") loadArtifacts();
 
   if (data.new) startConversation(data.agent_id);
@@ -1284,15 +1456,22 @@ function onSessionOpened(data) {
 /** A new conversation: let the agent introduce itself (not the report pipeline – too slow). */
 function startConversation(agentId) {
   var meta = agents.find(function (a) { return a.id === agentId; });
-  if (meta && meta.level === 1) {
-    appendMessage("system", "System", (meta.icon || "") + " " + meta.label +
-      ": send a topic – the team researches, writes, reviews and saves a PDF.");
+  // Workflows would run their whole pipeline on a greeting – show a hint instead.
+  if (meta && (meta.level === 1 || meta.graph)) {
+    var hints = {
+      report_agent: "send a topic \u2013 the team researches, writes, reviews and saves a PDF.",
+      report_graph: "send a topic \u2013 the graph researches in parallel, writes, reviews (loops back if needed) and saves a PDF.",
+      summary_team: "paste a text or upload a document \u2013 it is summarized and then evaluated by the external Summary Critic (A2A).",
+      deep_research: "send a research question \u2013 it is split into sub-questions, researched in parallel, checked for gaps and answered.",
+    };
+    appendMessage("system", "System", (meta.icon || "") + " " + meta.label + ": " +
+      (hints[agentId] || "send your request \u2013 the workflow runs its steps."));
     return;
   }
   typingEl.classList.add("visible");
   sendBtn.disabled = true;
   userInput.disabled = true;
-  teamRunStarted(true);
+  teamRunStarted(true, null);
   isRunning = true;
   var payload = { action: "message", intro: true };
   var settings = teamSettingsPayload();
@@ -1304,10 +1483,13 @@ function startConversation(agentId) {
 function replayHistory(messages) {
   chatContainer.innerHTML = "";
   currentAgentBubble = null;
+  // A session starts with the agent's introduction (its prompt is hidden).
+  if (messages.length && messages[0].type !== "user") teamRunStarted(true, null);
   messages.forEach(function (m) {
     if (m.type === "user") {
       appendMessage("user", "You", m.content);
-      teamRunStarted(true);
+      teamRunEnded();
+      teamRunStarted(true, m.content);
       currentAgentBubble = null;
       return;
     }
@@ -1518,7 +1700,10 @@ var TOPO_EDGES = {
   parallel:   ["⇉", "ParallelAgent branches", "run at the same time"],
   loop:       ["🔁", "LoopAgent steps", "repeat until exit_loop or the max. rounds"],
   tool:       ["🛠", "AgentTools", "called like a function – the result returns to the caller"],
-  a2a:        ["🌐", "External agent (A2A)", "another organisation, outside this app"],
+  a2a:        ["\uD83C\uDF10", "External agent (A2A)", "another organisation, outside this app"],
+  graph:      ["\uD83D\uDD78", "Graph nodes", "nodes of the Workflow \u2013 they run when an edge into them fires (edges listed above)"],
+  run_node:   ["\u2699\uFE0F", "Child nodes (ctx.run_node)", "run by the orchestrator\u2019s code \u2013 order, loops and parallelism decided at runtime"],
+  route:      ["\uD83D\uDD00", "Routed agents", "the routing function picks ONE of them per request (failover on error)"],
 };
 
 var TOPO_TYPE_ICONS = {
@@ -1571,11 +1756,13 @@ function renderTopology(agentId, root) {
 }
 
 function topoNodeHtml(node, isRoot) {
-  var icon = TOPO_TYPE_ICONS[node.type] || (node.model ? iconFor(node.name) : "⚙️");
+  var icon = TOPO_TYPE_ICONS[node.type] || (node.model ? iconFor(node.name)
+    : node.type === "FunctionNode" ? "\u0192" : node.type === "JoinNode" ? "\u22C8" : node.type === "Workflow" ? "\uD83D\uDD78" : "\u2699\uFE0F");
   var chips = '<span class="topo-type">' + escapeHtml(node.type) + "</span>";
   if (node.model) chips += '<span class="topo-model">' + escapeHtml(node.model) + "</span>";
   if (node.max_iterations) chips += '<span class="topo-model">max. ' + node.max_iterations + " rounds</span>";
   if (node.output_key) chips += '<span class="topo-model">output_key: ' + escapeHtml(node.output_key) + "</span>";
+  if (node.output_schema) chips += '<span class="topo-model">output_schema: ' + escapeHtml(node.output_schema) + "</span>";
 
   var tools = node.tools.map(function (t) {
     return '<span class="topo-tool" title="' + escapeHtml(t.note || "") + '">🔧 ' + escapeHtml(t.name) + "</span>";
@@ -1583,6 +1770,13 @@ function topoNodeHtml(node, isRoot) {
   var guards = node.callbacks.map(function (c) {
     return '<span class="topo-guard" title="' + escapeHtml(c.hook) + '">🛡 ' + escapeHtml(c.name) + "</span>";
   }).join("");
+  var graphEdges = (node.graph_edges && node.graph_edges.length)
+    ? '<div class="topo-graph-edges"><b>Edges</b>' + node.graph_edges.map(function (e) {
+        return '<div class="topo-graph-edge"><code>' + escapeHtml(e.from) + "</code> " +
+          (e.dynamic ? '\u2014<span class="topo-route">run_node</span>\u2192 ' : e.route ? '\u2014<span class="topo-route">' + escapeHtml(e.route) + "</span>\u2192 " : "\u2192 ") +
+          "<code>" + escapeHtml(e.to) + "</code></div>";
+      }).join("") + "</div>"
+    : "";
   var transfers = (node.transfers_to && node.transfers_to.length)
     ? '<div class="topo-transfers">⇄ transfers to: ' + node.transfers_to.map(escapeHtml).join(", ") + "</div>"
     : "";
@@ -1598,7 +1792,7 @@ function topoNodeHtml(node, isRoot) {
       (node.description && !node.external ? '<div class="topo-desc">' + escapeHtml(node.description) + "</div>" : "") +
       external +
       (tools || guards ? '<div class="topo-chips">' + tools + guards + "</div>" : "") +
-      transfers +
+      transfers + graphEdges +
     "</div>";
 
   // Children grouped by edge type (sub-agents, steps, AgentTools, A2A).
@@ -1623,6 +1817,380 @@ function topoNodeHtml(node, isRoot) {
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") closeTopology();
 });
+
+// ── Inspector (bottom drawer): events, state, session, timeline ──
+//
+// The raw view of the open session. It loads the stored session from
+// GET /api/v1/inspect (events, state, metadata), receives every new event live
+// ("inspect" messages) and reloads the full session when a run is done.
+
+var INSP_KEY = "inspector";
+var INSP_KINDS = ["text", "call", "result", "transfer", "state", "approval", "artifact", "file", "thought", "error"];
+var inspEl = document.getElementById("inspector");
+var inspListEl = document.getElementById("insp-event-list");
+var insp = {
+  open: false, height: 300, tab: "events",
+  agentId: null, sessionId: null,
+  events: [], state: {}, session: {}, changedKeys: [],
+  expanded: {}, kinds: {}, author: "", q: "", stateQ: "", request: "",
+};
+
+(function initInspector() {
+  try { Object.assign(insp, JSON.parse(localStorage.getItem(INSP_KEY) || "{}")); } catch (e) {}
+  insp.expanded = {};
+  INSP_KINDS.forEach(function (k) { if (insp.kinds[k] === undefined) insp.kinds[k] = true; });
+
+  document.getElementById("insp-kinds").innerHTML = INSP_KINDS.map(function (k) {
+    return '<button class="insp-kind kind-' + k + '" data-kind="' + k + '">' + k + "</button>";
+  }).join("");
+  document.querySelectorAll(".insp-kind").forEach(function (b) {
+    b.onclick = function () { insp.kinds[b.dataset.kind] = !insp.kinds[b.dataset.kind]; saveInspector(); renderInspector(); };
+  });
+  document.querySelectorAll("#insp-tabs button").forEach(function (b) {
+    b.onclick = function () { insp.tab = b.dataset.itab; if (!insp.open) insp.open = true; saveInspector(); applyInspectorLayout(); renderInspector(); };
+  });
+  document.getElementById("insp-search").oninput = function (e) { insp.q = e.target.value.toLowerCase(); renderInspectorEvents(); };
+  document.getElementById("insp-author").onchange = function (e) { insp.author = e.target.value; renderInspectorEvents(); };
+  document.getElementById("insp-state-search").oninput = function (e) { insp.stateQ = e.target.value.toLowerCase(); renderInspectorState(); };
+  document.getElementById("insp-request").onchange = function (e) { insp.request = e.target.value; renderInspectorTimeline(); };
+
+  // Drag the top edge to resize
+  var handle = document.getElementById("insp-resize"), dragging = false;
+  handle.addEventListener("mousedown", function (e) { e.preventDefault(); dragging = true; document.body.style.cursor = "row-resize"; });
+  document.addEventListener("mousemove", function (e) {
+    if (!dragging) return;
+    insp.height = Math.max(140, Math.min(window.innerHeight - 160, window.innerHeight - e.clientY));
+    insp.open = true;
+    applyInspectorLayout();
+  });
+  document.addEventListener("mouseup", function () {
+    if (!dragging) return;
+    dragging = false; document.body.style.cursor = ""; saveInspector();
+  });
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey && (e.key === "`" || e.code === "Backquote")) || (e.altKey && (e.key === "i" || e.key === "I"))) {
+      e.preventDefault();
+      toggleInspector();
+    }
+  });
+  applyInspectorLayout();
+})();
+
+function saveInspector() {
+  localStorage.setItem(INSP_KEY, JSON.stringify({ open: insp.open, height: insp.height, tab: insp.tab, kinds: insp.kinds }));
+}
+
+function toggleInspector() {
+  insp.open = !insp.open;
+  saveInspector();
+  applyInspectorLayout();
+  if (insp.open) renderInspector();
+}
+
+function applyInspectorLayout() {
+  inspEl.classList.toggle("open", insp.open);
+  document.getElementById("insp-body").style.height = insp.open ? insp.height + "px" : "0px";
+  document.getElementById("insp-caret").innerHTML = insp.open ? "&#9660;" : "&#9650;";
+  document.querySelectorAll("#insp-tabs button").forEach(function (b) {
+    b.classList.toggle("active", b.dataset.itab === insp.tab);
+  });
+  document.querySelectorAll(".insp-pane").forEach(function (p) { p.hidden = p.dataset.pane !== insp.tab; });
+}
+
+/** Load the stored session (called when a tab opens and when a run is done). */
+async function loadInspector(agentId, sessionId) {
+  insp.agentId = agentId;
+  insp.sessionId = sessionId;
+  try {
+    var data = await (await fetch("/api/v1/inspect?agent_id=" + encodeURIComponent(agentId) +
+      "&session_id=" + encodeURIComponent(sessionId))).json();
+    if (data.error || insp.sessionId !== sessionId) return;
+    insp.events = data.events || [];
+    insp.state = data.state || {};
+    insp.session = data.session || {};
+    insp.changedKeys = changedInLastRequest();
+  } catch (e) {
+    console.error("Inspector load failed:", e);
+  }
+  renderInspector();
+}
+
+function refreshInspector() {
+  if (insp.agentId && insp.sessionId) loadInspector(insp.agentId, insp.sessionId);
+}
+
+/** A live event from the running request. */
+function onInspectEvent(ev) {
+  if (!ev || insp.events.some(function (e) { return e.id === ev.id; })) return;
+  insp.events.push(ev);
+  if (ev.state_delta) {
+    Object.keys(ev.state_delta).forEach(function (k) { insp.state[k] = ev.state_delta[k]; });
+    insp.changedKeys = changedInLastRequest();
+  }
+  renderInspector();
+}
+
+function requestIds() {
+  return insp.events.map(function (e) { return e.invocation_id; })
+    .filter(function (id, i, arr) { return id && arr.indexOf(id) === i; });
+}
+
+function changedInLastRequest() {
+  var ids = requestIds(), last = ids[ids.length - 1], keys = [];
+  insp.events.forEach(function (e) {
+    if (e.invocation_id === last && e.state_delta) {
+      Object.keys(e.state_delta).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+    }
+  });
+  return keys;
+}
+
+function fmtTime(ts) {
+  var d = new Date(ts * 1000);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) +
+    "." + String(d.getMilliseconds()).padStart(3, "0");
+}
+
+function eventSummary(e) {
+  var bits = [];
+  if (e.text) bits.push(e.text.replace(/\s+/g, " ").slice(0, 140));
+  (e.function_calls || []).forEach(function (c) {
+    var args = c.args && Object.keys(c.args).length ? JSON.stringify(c.args).slice(0, 90) : "";
+    bits.push("→ " + c.name + "(" + args + ")");
+  });
+  (e.function_responses || []).forEach(function (r) {
+    bits.push("← " + r.name + ": " + JSON.stringify(r.response || {}).slice(0, 90));
+  });
+  if (e.transfer_to_agent) bits.push("↪ transfer to " + e.transfer_to_agent);
+  if (e.state_delta) bits.push("state: " + Object.keys(e.state_delta).join(", "));
+  if (e.artifact_delta) bits.push("artifact: " + Object.keys(e.artifact_delta).join(", "));
+  if (e.files) bits.push("📎 " + e.files.join(", "));
+  if (e.error) bits.push("⚠ " + e.error);
+  return bits.join("  ·  ") || "(no content)";
+}
+
+function eventVisible(e) {
+  if (insp.author && e.author !== insp.author) return false;
+  if (!e.kinds.some(function (k) { return insp.kinds[k] !== false; })) return false;
+  if (insp.q && JSON.stringify(e).toLowerCase().indexOf(insp.q) < 0) return false;
+  return true;
+}
+
+function renderInspector() {
+  var tokens = insp.events.reduce(function (n, e) { return n + ((e.usage && e.usage.total) || 0); }, 0);
+  document.getElementById("insp-summary").textContent = insp.sessionId
+    ? insp.events.length + " events · " + Object.keys(insp.state).length + " state keys · " + tokens.toLocaleString() + " tokens"
+    : "";
+  document.getElementById("insp-count-events").textContent = insp.events.length || "";
+  document.getElementById("insp-count-state").textContent = Object.keys(insp.state).length || "";
+  document.querySelectorAll(".insp-kind").forEach(function (b) { b.classList.toggle("off", insp.kinds[b.dataset.kind] === false); });
+  if (!insp.open) return;
+  if (insp.tab === "events") renderInspectorEvents();
+  if (insp.tab === "state") renderInspectorState();
+  if (insp.tab === "session") renderInspectorSession();
+  if (insp.tab === "timeline") renderInspectorTimeline();
+}
+
+// ── Events ──────────────────────────────────────────────────
+
+function renderInspectorEvents() {
+  var authorSel = document.getElementById("insp-author");
+  var authors = insp.events.map(function (e) { return e.author; })
+    .filter(function (a, i, arr) { return arr.indexOf(a) === i; });
+  authorSel.innerHTML = '<option value="">All agents</option>' + authors.map(function (a) {
+    return '<option value="' + escapeHtml(a) + '"' + (a === insp.author ? " selected" : "") + ">" + escapeHtml(a) + "</option>";
+  }).join("");
+
+  var ids = requestIds(), html = "", lastInv = null, start = {};
+  insp.events.forEach(function (e) { if (start[e.invocation_id] === undefined) start[e.invocation_id] = e.timestamp; });
+  var shown = 0;
+  insp.events.forEach(function (e) {
+    if (!eventVisible(e)) return;
+    shown += 1;
+    if (e.invocation_id !== lastInv) {
+      lastInv = e.invocation_id;
+      var inv = insp.events.filter(function (x) { return x.invocation_id === e.invocation_id; });
+      var tok = inv.reduce(function (n, x) { return n + ((x.usage && x.usage.total) || 0); }, 0);
+      var dur = inv.length ? inv[inv.length - 1].timestamp - inv[0].timestamp : 0;
+      html += '<div class="insp-inv">Request ' + (ids.indexOf(e.invocation_id) + 1) + " · " +
+        escapeHtml(String(e.invocation_id || "").slice(0, 14)) + " · " + fmtTime(start[e.invocation_id]) +
+        " · " + dur.toFixed(1) + " s · " + inv.length + " events · " + tok.toLocaleString() + " tokens</div>";
+    }
+    var open = !!insp.expanded[e.id];
+    var badges = e.kinds.map(function (k) { return '<span class="insp-kind-badge kind-' + k + '">' + k + "</span>"; }).join("");
+    var tok = e.usage && e.usage.total ? '<span class="insp-tok">' + e.usage.total + " tok</span>" : "";
+    html += '<div class="insp-row' + (open ? " open" : "") + (e.author === "user" ? " from-user" : "") + '" data-id="' + escapeHtml(e.id) + '">' +
+      '<span class="insp-time" title="' + escapeHtml(fmtTime(e.timestamp)) + '">+' + (e.timestamp - start[e.invocation_id]).toFixed(2) + "s</span>" +
+      '<span class="insp-author">' + (e.author === "user" ? "😊" : iconFor(e.author)) + " " + escapeHtml(e.author) + "</span>" +
+      '<span class="insp-badges">' + badges + "</span>" +
+      '<span class="insp-sum">' + escapeHtml(eventSummary(e)) + "</span>" + tok +
+      "</div>" +
+      (open ? '<pre class="insp-json">' + escapeHtml(JSON.stringify(e, null, 2)) + "</pre>" : "");
+  });
+  if (!insp.events.length) html = '<p class="insp-empty">No events yet. Send a message – every ADK event of this session appears here.</p>';
+  else if (!shown) html = '<p class="insp-empty">No event matches the filters.</p>';
+
+  var atBottom = inspListEl.scrollHeight - inspListEl.scrollTop - inspListEl.clientHeight < 40;
+  inspListEl.innerHTML = html;
+  inspListEl.querySelectorAll(".insp-row").forEach(function (row) {
+    row.onclick = function () { insp.expanded[row.dataset.id] = !insp.expanded[row.dataset.id]; renderInspectorEvents(); };
+  });
+  if (document.getElementById("insp-autoscroll").checked && atBottom) inspListEl.scrollTop = inspListEl.scrollHeight;
+}
+
+function exportInspectorEvents() {
+  var lines = insp.events.map(function (e) { return JSON.stringify(e); }).join("\n");
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines], { type: "application/x-ndjson" }));
+  a.download = "session-" + (insp.sessionId || "events").slice(0, 8) + ".jsonl";
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+
+// ── State ───────────────────────────────────────────────────
+
+function stateCategory(key) {
+  if (key.indexOf("temp:") === 0) return ["temp", "temp: – this request only"];
+  if (key.indexOf("user:") === 0) return ["user", "user: – all sessions of the user"];
+  if (key.indexOf("app:") === 0) return ["app", "app: – all users of the app"];
+  if (/^team_(max_|spawn_|handoff_mode|external_mode)/.test(key)) return ["settings", "your settings (sent with each message)"];
+  return ["session", "session"];
+}
+
+function jsonTreeHtml(value, depth) {
+  if (value === null || typeof value !== "object") {
+    var cls = typeof value === "string" ? "str" : typeof value === "number" ? "num" : "lit";
+    return '<span class="j-' + cls + '">' + escapeHtml(JSON.stringify(value)) + "</span>";
+  }
+  var isArr = Array.isArray(value), keys = Object.keys(value);
+  if (!keys.length) return '<span class="j-lit">' + (isArr ? "[]" : "{}") + "</span>";
+  var inner = keys.map(function (k) {
+    return '<div class="j-item">' + (isArr ? "" : '<span class="j-key">' + escapeHtml(k) + ":</span> ") + jsonTreeHtml(value[k], depth + 1) + "</div>";
+  }).join("");
+  return "<details" + (depth < 1 ? " open" : "") + '><summary class="j-sum">' + (isArr ? "[" + keys.length + "]" : "{" + keys.length + "}") + "</summary>" + inner + "</details>";
+}
+
+function renderInspectorState() {
+  var keys = Object.keys(insp.state).sort(function (a, b) {
+    var ca = insp.changedKeys.indexOf(a) >= 0 ? 0 : 1, cb = insp.changedKeys.indexOf(b) >= 0 ? 0 : 1;
+    return ca - cb || a.localeCompare(b);
+  }).filter(function (k) { return !insp.stateQ || k.toLowerCase().indexOf(insp.stateQ) >= 0; });
+  document.getElementById("insp-state-tree").innerHTML = keys.length ? keys.map(function (k) {
+    var cat = stateCategory(k), changed = insp.changedKeys.indexOf(k) >= 0;
+    return '<div class="insp-skey' + (changed ? " changed" : "") + '">' +
+      '<div class="insp-skey-head"><span class="j-key">' + escapeHtml(k) + "</span>" +
+      '<span class="insp-scat cat-' + cat[0] + '" title="' + escapeHtml(cat[1]) + '">' + cat[0] + "</span>" +
+      (changed ? '<span class="insp-changed">changed</span>' : "") + "</div>" +
+      '<div class="insp-sval">' + jsonTreeHtml(insp.state[k], 0) + "</div></div>";
+  }).join("") : '<p class="insp-empty">The session state is empty.</p>';
+
+  var changes = insp.events.filter(function (e) { return e.state_delta; }).slice(-60).reverse();
+  document.getElementById("insp-state-changes").innerHTML = '<div class="insp-subtitle">State changes (state_delta), newest first</div>' +
+    (changes.length ? changes.map(function (e) {
+      return '<div class="insp-change"><span class="insp-time">' + fmtTime(e.timestamp) + "</span> <b>" + escapeHtml(e.author) + "</b>" +
+        Object.keys(e.state_delta).map(function (k) {
+          return '<div class="insp-change-kv"><span class="j-key">' + escapeHtml(k) + "</span> = " +
+            escapeHtml(JSON.stringify(e.state_delta[k]).slice(0, 160)) + "</div>";
+        }).join("") + "</div>";
+    }).join("") : '<p class="insp-empty">No state changes yet.</p>');
+}
+
+function copyInspectorState() {
+  navigator.clipboard.writeText(JSON.stringify(insp.state, null, 2));
+}
+
+// ── Session ─────────────────────────────────────────────────
+
+function renderInspectorSession() {
+  var s = insp.session || {};
+  var meta = agents.find(function (a) { return a.id === s.agent_id; }) || {};
+  var backend = { SQLITE: "SQLite file (data/sessions.db) – survives restarts", VERTEX: "Agent Runtime (VertexAiSessionService)", IN_MEMORY: "In memory – lost on restart" }[s.backend] || s.backend;
+  var rows = [
+    ["Session ID", s.id],
+    ["Agent", (meta.icon || "") + " " + (meta.label || s.agent_id || "")],
+    ["App name", s.app_name],
+    ["User ID", s.user_id],
+    ["Storage", backend],
+    ["Last update", s.last_update_time ? new Date(s.last_update_time * 1000).toLocaleString() : ""],
+    ["Requests (invocations)", s.invocation_count],
+    ["Events", s.event_count + (s.events_shown < s.event_count ? " (last " + s.events_shown + " shown)" : "")],
+    ["Tokens (all LLM calls)", (s.total_tokens || 0).toLocaleString()],
+    ["State keys", Object.keys(insp.state).length],
+  ];
+  var arts = (s.artifacts || []).map(function (name) {
+    return '<a href="/api/v1/artifacts/download?agent_id=' + encodeURIComponent(s.agent_id) + "&session_id=" +
+      encodeURIComponent(s.id) + "&filename=" + encodeURIComponent(name) + '">' + escapeHtml(name) + "</a>";
+  }).join(", ");
+  document.getElementById("insp-session").innerHTML = s.id ? (
+    '<table class="insp-kv">' + rows.map(function (r) {
+      return "<tr><th>" + escapeHtml(r[0]) + "</th><td>" + escapeHtml(String(r[1] === undefined ? "" : r[1])) + "</td></tr>";
+    }).join("") +
+    "<tr><th>Artifacts</th><td>" + (arts || "none") + "</td></tr></table>" +
+    '<div class="insp-links"><a href="/api/v1/inspect?agent_id=' + encodeURIComponent(s.agent_id) + "&session_id=" +
+      encodeURIComponent(s.id) + '" target="_blank" rel="noopener">Raw JSON ↗</a></div>'
+  ) : '<p class="insp-empty">No session open.</p>';
+}
+
+// ── Timeline ────────────────────────────────────────────────
+
+function renderInspectorTimeline() {
+  var ids = requestIds(), sel = document.getElementById("insp-request");
+  if (!ids.length) {
+    sel.innerHTML = "";
+    document.getElementById("insp-timeline").innerHTML = '<p class="insp-empty">No requests yet.</p>';
+    return;
+  }
+  if (ids.indexOf(insp.request) < 0) insp.request = ids[ids.length - 1];
+  sel.innerHTML = ids.map(function (id, i) {
+    var first = insp.events.find(function (e) { return e.invocation_id === id && e.author === "user" && e.text; });
+    var label = first ? first.text.replace(/\s+/g, " ").slice(0, 60) : "(continued after approval)";
+    return '<option value="' + escapeHtml(id) + '"' + (id === insp.request ? " selected" : "") + ">Request " + (i + 1) + ": " + escapeHtml(label) + "</option>";
+  }).join("");
+
+  var evs = insp.events.filter(function (e) { return e.invocation_id === insp.request; })
+    .sort(function (a, b) { return a.timestamp - b.timestamp; });
+  var t0 = evs[0].timestamp, t1 = evs[evs.length - 1].timestamp, T = Math.max(t1 - t0, 0.5);
+  var rows = {}, order = [];
+  function bar(row, s, e, cls, title) {
+    if (!rows[row]) { rows[row] = []; order.push(row); }
+    rows[row].push({ s: s, e: Math.max(e, s + T * 0.006), cls: cls, title: title });
+  }
+  // Agents: busy from the previous event until they emit theirs
+  for (var i = 1; i < evs.length; i++) {
+    var ev = evs[i];
+    if (ev.author === "user") continue;
+    var tok = ev.usage && ev.usage.total ? " · " + ev.usage.total + " tokens" : "";
+    bar(ev.author, evs[i - 1].timestamp, ev.timestamp, "agent", ev.author + ": " + (ev.timestamp - evs[i - 1].timestamp).toFixed(2) + " s" + tok + "\n" + eventSummary(ev).slice(0, 160));
+  }
+  // Tool calls: from the call to its result (AgentTools and A2A calls run inside them)
+  var calls = {};
+  evs.forEach(function (e) {
+    (e.function_calls || []).forEach(function (c) { calls[c.id] = { name: c.name, t: e.timestamp, by: e.author }; });
+    (e.function_responses || []).forEach(function (r) {
+      var c = calls[r.id];
+      if (c && e.timestamp > c.t) {
+        var isExt = c.name === "ask_karp";
+        bar("🛠 " + c.name, c.t, e.timestamp, isExt ? "tool external" : "tool", c.by + " → " + c.name + ": " + (e.timestamp - c.t).toFixed(2) + " s");
+      }
+    });
+  });
+
+  var ticks = [0, 0.25, 0.5, 0.75, 1].map(function (f) {
+    return '<span class="insp-tick" style="left:' + (f * 100) + '%">' + (f * T).toFixed(1) + "s</span>";
+  }).join("");
+  var total = evs.reduce(function (n, e) { return n + ((e.usage && e.usage.total) || 0); }, 0);
+  document.getElementById("insp-timeline").innerHTML =
+    '<div class="insp-tl-head">' + T.toFixed(1) + " s · " + evs.length + " events · " + total.toLocaleString() + " tokens</div>" +
+    '<div class="insp-tl-row axis"><span class="insp-tl-label"></span><div class="insp-tl-track">' + ticks + "</div></div>" +
+    order.map(function (row) {
+      return '<div class="insp-tl-row"><span class="insp-tl-label" title="' + escapeHtml(row) + '">' +
+        (row.indexOf("🛠") === 0 ? "" : iconFor(row) + " ") + escapeHtml(row) + "</span>" +
+        '<div class="insp-tl-track">' + rows[row].map(function (b) {
+          return '<span class="insp-tl-bar ' + b.cls + '" style="left:' + ((b.s - t0) / T * 100).toFixed(2) + "%;width:" +
+            ((b.e - b.s) / T * 100).toFixed(2) + '%" title="' + escapeHtml(b.title) + '"></span>';
+        }).join("") + "</div></div>";
+    }).join("");
+}
 
 // ── Keyboard shortcut ───────────────────────────────────────
 

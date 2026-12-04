@@ -196,7 +196,10 @@
       <div class="tp-stats" id="tp-stats"></div>
       <div class="tp-scroll">
         <div class="tp-graph" id="tp-graph"></div>
-        <div class="tp-now" id="tp-now" hidden></div>
+        <div class="tp-section" id="tp-feed-section">
+          <h4>&#128339; Activity <span class="tp-count">newest first</span></h4>
+          <div class="tp-feed" id="tp-feed"><p class="tp-feed-empty">Nothing yet – send a message.</p></div>
+        </div>
         <div class="tp-chips" id="tp-chips"></div>
         <div class="tp-section" id="tp-approvals-section" hidden>
           <h4>✋ Your decisions</h4>
@@ -214,6 +217,57 @@
     </aside>
 
   </div>
+
+  <!-- Inspector: events, state, session and timeline of the open session (bottom drawer) -->
+  <section id="inspector" class="inspector">
+    <div class="insp-resize" id="insp-resize" title="Drag to resize"></div>
+    <div class="insp-bar">
+      <button class="insp-toggle" id="insp-toggle" onclick="toggleInspector()" title="Open / close the Inspector (Ctrl+` or Alt+I)">
+        <span class="insp-caret" id="insp-caret">&#9650;</span> &#128269; Inspector
+        <span class="insp-summary" id="insp-summary"></span>
+      </button>
+      <nav class="insp-tabs" id="insp-tabs">
+        <button data-itab="events" class="active">&#128220; Events <span class="insp-count" id="insp-count-events"></span></button>
+        <button data-itab="state">&#129504; State <span class="insp-count" id="insp-count-state"></span></button>
+        <button data-itab="session">&#128450; Session</button>
+        <button data-itab="timeline">&#9201; Timeline</button>
+      </nav>
+      <button class="insp-icon-btn" onclick="refreshInspector()" title="Reload from the server">&#8635;</button>
+    </div>
+    <div class="insp-body" id="insp-body">
+      <div class="insp-pane" data-pane="events">
+        <div class="insp-toolbar">
+          <input type="search" id="insp-search" placeholder="Search events (text, tools, state, JSON)…" />
+          <select id="insp-author"><option value="">All agents</option></select>
+          <div class="insp-kinds" id="insp-kinds"></div>
+          <label class="insp-check"><input type="checkbox" id="insp-autoscroll" checked /> Follow</label>
+          <button class="insp-btn" onclick="exportInspectorEvents()" title="Download the events as JSON Lines">&#11015; JSONL</button>
+        </div>
+        <div class="insp-list" id="insp-event-list"></div>
+      </div>
+      <div class="insp-pane" data-pane="state" hidden>
+        <div class="insp-toolbar">
+          <input type="search" id="insp-state-search" placeholder="Filter keys…" />
+          <span class="insp-note">Highlighted: changed in the last request</span>
+          <button class="insp-btn" onclick="copyInspectorState()">Copy JSON</button>
+        </div>
+        <div class="insp-state-grid">
+          <div class="insp-state-tree" id="insp-state-tree"></div>
+          <div class="insp-state-changes" id="insp-state-changes"></div>
+        </div>
+      </div>
+      <div class="insp-pane" data-pane="session" hidden>
+        <div class="insp-session" id="insp-session"></div>
+      </div>
+      <div class="insp-pane" data-pane="timeline" hidden>
+        <div class="insp-toolbar">
+          <select id="insp-request"></select>
+          <span class="insp-note">Bars from event timestamps: agents (solid) and tool calls (striped, e.g. AgentTools, A2A)</span>
+        </div>
+        <div class="insp-timeline" id="insp-timeline"></div>
+      </div>
+    </div>
+  </section>
 
   <!-- Topology: the real ADK agent tree of the selected agent / team -->
   <div id="topo-modal" class="modal-overlay" onclick="if (event.target === this) closeTopology()">

@@ -15,6 +15,8 @@ Message types sent to the browser:
   board           – a note a peer posted to the shared board {author, note}
 """
 
+import json
+
 from google.adk.events import Event
 
 from app.agent_repo.external import EXTERNAL_AGENTS
@@ -96,8 +98,9 @@ def _describe_call(author: str, name: str, args: dict) -> str | None:
         return f"🔎 {_label(author)} searches the web: “{args.get('request', '')}”"
     if name in _EXTERNAL_TOOLS:
         label = EXTERNAL_AGENTS[_EXTERNAL_TOOLS[name]]["label"]
-        return (f"🌐 {_label(author)} asks the external agent **{label}** via A2A "
-                f"({args.get('skill', '')}): “{str(args.get('request', ''))[:160]}”")
+        what = args.get("request") or args.get("summary") or ""
+        skill = f" ({args['skill']})" if args.get("skill") else ""
+        return f"🌐 {_label(author)} asks the external agent **{label}** via A2A{skill}: “{str(what)[:160]}”"
     request = args.get("request")
     detail = f": {str(request)[:160]}" if request else ""
     return f"🛠 {_label(author)} → **{_label(name)}**{detail}"
@@ -125,7 +128,7 @@ def _team_for_call(author: str, name: str, call_id: str | None, args: dict) -> l
         label = EXTERNAL_AGENTS[remote]["label"]
         return [
             _team("working", author, f"asks {label} (external)"),
-            _team("working", remote, f"{args.get('skill', '')}: {str(args.get('request') or '')[:140]}",
+            _team("working", remote, f"{args.get('skill') or 'evaluates'}: {str(args.get('request') or args.get('summary') or '')[:140]}",
                   call_id=call_id, kind="external", via=author),
         ]
     if name in _CALL_DETAILS:
@@ -138,10 +141,49 @@ def _team_for_call(author: str, name: str, call_id: str | None, args: dict) -> l
     ]
 
 
+def _event_author(event: Event) -> str:
+    """The agent or graph node that produced the event.
+
+    In a graph-based Workflow, function nodes emit events with the workflow as author;
+    the node itself is the last segment of ``node_info.path`` (e.g. "report_graph@1/review_gate@2").
+    """
+    path = event.node_info.path if getattr(event, "node_info", None) else None
+    if path:
+        node = path.split("/")[-1].split("@")[0]
+        if node:
+            return node
+    return event.author or "agent"
+
+
+def _describe_output(author: str, output, route) -> str | None:
+    """A graph node's output / route as a short status line (no chat bubble)."""
+    if isinstance(output, dict) and "approved" in output:
+        issues = output.get("issues") or []
+        verdict = "✅ approved" if output.get("approved") else f"✗ not approved – {len(issues)} issue(s)"
+        lines = "".join(f"\n- {str(i)[:140]}" for i in issues[:5])
+        return f"🧐 **{_label(author)}**: {verdict}{lines}"
+    if isinstance(output, dict) and isinstance(output.get("questions"), list):
+        qs = "".join(f"\n{i}. {str(q)[:140]}" for i, q in enumerate(output["questions"], 1))
+        return f"📋 **{_label(author)}**: {len(output['questions'])} question(s){qs}"
+    if isinstance(output, dict) and "complete" in output:
+        if output.get("complete"):
+            return f"🔍 **{_label(author)}**: the answers cover the request"
+        ups = "".join(f"\n- {str(q)[:140]}" for q in output.get("follow_up") or [])
+        return f"🔍 **{_label(author)}**: gaps found – follow-up questions{ups}"
+    text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
+    text = (text or "").strip().replace("\n", " ")
+    if len(text) > 140:
+        text = text[:140] + "…"
+    route_txt = f" → route **{route}**" if route else ""
+    return f"⚙️ **{_label(author)}**{route_txt}" + (f": {text}" if text and not route else "")
+
+
 def present_event(event: Event) -> list[dict]:
     """Return the UI messages for one ADK event."""
-    author = event.author or "agent"
+    author = _event_author(event)
     messages: list[dict] = []
+    output = getattr(event, "output", None)
+    route = event.actions.route if event.actions else None
 
     for call in event.get_function_calls():
         args = call.args or {}
@@ -187,10 +229,29 @@ def present_event(event: Event) -> list[dict]:
         messages.append(_team("done", author, f"handed over to {_label(target)}"))
         messages.append(_team("working", target, f"took over from {_label(author)}", kind="handoff", via=author))
 
+    text = ""
     if event.content and event.content.parts:
         text = "".join(p.text for p in event.content.parts if p.text and not p.thought)
-        if text:
-            final = event.is_final_response()
-            messages.append({"type": "final" if final else "partial", "author": author, "content": text})
-            messages.append(_team("done" if final else "working", author, "" if final else "writes"))
+    structured = isinstance(output, dict) and text.strip().startswith("{")
+    if text and not structured:
+        final = event.is_final_response()
+        messages.append({"type": "final" if final else "partial", "author": author, "content": text})
+        messages.append(_team("done" if final else "working", author, "" if final else "writes"))
+    elif output is not None or route:
+        # A graph node's output / route (function nodes, structured agent output)
+        line = _describe_output(author, output, route)
+        if line and not (text and not structured):
+            messages.append({"type": "activity", "author": author, "content": line})
+        detail = f"route: {route}" if route else "done"
+        if isinstance(output, dict):
+            if "approved" in output:
+                detail = "approved" if output.get("approved") else "not approved"
+            elif isinstance(output.get("questions"), list):
+                detail = f"planned {len(output['questions'])} questions"
+            elif "complete" in output:
+                detail = "complete" if output.get("complete") else f"{len(output.get('follow_up') or [])} follow-up(s)"
+        messages.append(_team("done", author, detail, route=route))
+    for message in messages:
+        if message["type"] == "team":
+            message["ts"] = event.timestamp  # when it happened (activity list in the team panel)
     return messages
