@@ -185,7 +185,7 @@ def present_event(event: Event) -> list[dict]:
     target = event.actions.transfer_to_agent if event.actions else None
     if target:
         messages.append(_team("done", author, f"handed over to {_label(target)}"))
-        messages.append(_team("working", target, f"took over from {_label(author)}", kind="handoff"))
+        messages.append(_team("working", target, f"took over from {_label(author)}", kind="handoff", via=author))
 
     if event.content and event.content.parts:
         text = "".join(p.text for p in event.content.parts if p.text and not p.thought)

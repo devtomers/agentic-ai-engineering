@@ -65,6 +65,7 @@ def _workflow_steps(agent: BaseAgent, group: dict | None) -> list[dict]:
 def _remote_members(root: BaseAgent) -> list[dict]:
     """External A2A agents that any agent in the tree can call (via their tool)."""
     found: list[str] = []
+    callers: dict[str, list[str]] = {}
     stack = [root]
     while stack:
         agent = stack.pop()
@@ -72,8 +73,10 @@ def _remote_members(root: BaseAgent) -> list[dict]:
         for tool in getattr(agent, "tools", None) or []:
             tool_name = getattr(tool, "__name__", None) or getattr(tool, "name", None)
             remote = _EXTERNAL_TOOLS.get(tool_name)
-            if remote and remote not in found:
-                found.append(remote)
+            if remote:
+                if remote not in found:
+                    found.append(remote)
+                callers.setdefault(remote, []).append(agent.name)
     return [
         {
             "name": remote,
@@ -84,6 +87,7 @@ def _remote_members(root: BaseAgent) -> list[dict]:
             "role": "remote",
             "group": None,
             "aliases": [],
+            "called_by": callers.get(remote, []),
         }
         for remote in found
     ]

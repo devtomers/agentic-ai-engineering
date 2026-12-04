@@ -1104,7 +1104,7 @@ header .status .dot.connected { background: #22c55e; }
 
 /* ── Team overview panel (right) ──────────────────────────── */
 .team-panel {
-  width: 300px;
+  width: 340px;
   flex-shrink: 0;
   background: var(--surface);
   border-left: 1px solid var(--border);
@@ -1702,3 +1702,105 @@ header .status .dot.connected { background: #22c55e; }
 .edge-parallel > .topo-children > li::before { border-top-color: #fcd34d; }
 .edge-loop > .topo-children { border-left-color: #fdba74; }
 .edge-loop > .topo-children > li::before { border-top-color: #fdba74; }
+
+/* Your decisions on approval cards (team panel) */
+.tp-approvals { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.tp-approval {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.75rem;
+}
+.tp-approval-state { font-weight: 700; }
+.tp-approval-hint { color: var(--muted); line-height: 1.35; }
+.tp-approval.pending { border-color: #f59e0b; background: #fef3c7; }
+.tp-approval.pending .tp-approval-state { color: #92400e; }
+.tp-approval.approved { border-color: #86efac; background: var(--primary-light); }
+.tp-approval.approved .tp-approval-state { color: var(--primary-hover); }
+.tp-approval.rejected { border-color: #fca5a5; background: var(--error-bg); }
+.tp-approval.rejected .tp-approval-state { color: var(--error-text); }
+.tp-approval.skipped .tp-approval-state { color: var(--muted); }
+
+/* ── Live topology graph (team panel) ─────────────────────── */
+.tp-graph { margin: 0 -6px; }
+.tp-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.tp-layer { font-size: 8.5px; fill: var(--muted); font-family: "SF Mono", "Fira Code", monospace; }
+.tp-edge { fill: none; stroke: #d1d5db; stroke-width: 1.2; }
+.tp-edge.edge-tool { stroke-dasharray: 4 3; stroke: #c4b5fd; }
+.tp-edge.edge-a2a { stroke-dasharray: 2 3; stroke: #7dd3fc; stroke-width: 1.5; }
+.tp-edge.edge-spawn { stroke-dasharray: 4 3; stroke: #fcd34d; }
+.tp-edge.edge-loop { stroke: #fdba74; }
+.arrow-base { fill: #9ca3af; }
+.arrow-handoff { fill: #16a34a; }
+.arrow-delegate { fill: #7c3aed; }
+.arrow-spawn { fill: #d97706; }
+.arrow-external { fill: #0284c7; }
+.tp-flow { fill: none; stroke-width: 2.2; opacity: 0.45; }
+.tp-flow.latest { opacity: 1; stroke-dasharray: 6 4; animation: tp-flow-move 0.9s linear infinite; }
+.tp-flow.flow-handoff { stroke: #16a34a; }
+.tp-flow.flow-delegate { stroke: #7c3aed; }
+.tp-flow.flow-spawn { stroke: #d97706; }
+.tp-flow.flow-external { stroke: #0284c7; }
+.tp-flow-badge { stroke: none; }
+.tp-flow-badge.flow-handoff { fill: #16a34a; }
+.tp-flow-badge.flow-delegate { fill: #7c3aed; }
+.tp-flow-badge.flow-spawn { fill: #d97706; }
+.tp-flow-badge.flow-external { fill: #0284c7; }
+.tp-flow-num { font-size: 8px; font-weight: 700; fill: #fff; text-anchor: middle; }
+@keyframes tp-flow-move { to { stroke-dashoffset: -20; } }
+
+.tp-node .tp-dot { fill: var(--surface); stroke: #d1d5db; stroke-width: 1.5; transition: fill 0.2s, stroke 0.2s; }
+.tp-node.role-lead .tp-dot { stroke-width: 2.5; }
+.tp-node.role-remote { cursor: pointer; }
+.tp-node.role-remote .tp-dot { stroke: #38bdf8; stroke-dasharray: 3 2; fill: #f0f9ff; }
+.tp-node.role-specialist .tp-dot { stroke: #f59e0b; stroke-dasharray: 3 2; }
+.tp-node.state-idle { opacity: 0.55; }
+.tp-node.state-working .tp-dot { fill: var(--primary-light); stroke: var(--primary); stroke-width: 2.5; }
+.tp-node.state-waiting .tp-dot { fill: #fef3c7; stroke: #f59e0b; stroke-width: 2.5; }
+.tp-node.state-done .tp-dot { stroke: var(--primary); }
+.tp-node.state-blocked .tp-dot { fill: var(--error-bg); stroke: var(--error-text); stroke-width: 2; }
+.tp-pulse { fill: none; stroke: var(--primary); stroke-width: 2; animation: tp-node-pulse 1.3s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.tp-node.state-waiting .tp-pulse { stroke: #f59e0b; }
+@keyframes tp-node-pulse { 0% { opacity: 0.8; transform: scale(0.9); } 100% { opacity: 0; transform: scale(1.35); } }
+.tp-node.is-new { animation: tp-enter 0.4s ease-out; transform-box: fill-box; transform-origin: center; }
+.tp-emoji { text-anchor: middle; }
+.tp-label { font-size: 8.5px; text-anchor: middle; fill: var(--text); font-weight: 600; }
+.tp-node.state-idle .tp-label { font-weight: 400; fill: var(--muted); }
+.tp-badge { font-size: 9px; font-weight: 700; fill: var(--primary-hover); }
+
+/* What is happening now */
+.tp-now { display: flex; flex-direction: column; gap: 4px; }
+.tp-now[hidden] { display: none; }
+.tp-now-row {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border-left: 3px solid var(--primary);
+  background: var(--primary-light);
+  color: var(--text);
+}
+.tp-now-row.state-waiting { border-left-color: #f59e0b; background: #fef3c7; }
+.tp-now-row.state-blocked { border-left-color: var(--error-text); background: var(--error-bg); }
+
+/* Members – small */
+.tp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.tp-chip {
+  font-size: 0.66rem;
+  padding: 1px 7px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: default;
+}
+.tp-chip.state-working { border-color: var(--primary); color: var(--primary-hover); background: var(--primary-light); }
+.tp-chip.state-waiting { border-color: #f59e0b; color: #92400e; background: #fef3c7; }
+.tp-chip.state-done { color: var(--text); }
+.tp-chip.state-blocked { border-color: #fca5a5; color: var(--error-text); }
+.tp-chip.role-remote { border-style: dashed; border-color: #7dd3fc; cursor: pointer; }
+.tp-chip.role-specialist { border-style: dashed; border-color: #fcd34d; }

@@ -497,6 +497,7 @@ function handleServerMessage(data) {
   if (data.type === "confirm") {
     typingEl.classList.remove("visible");
     appendConfirmation(data);
+    recordApproval(data.id, data.content, null);
     currentAgentBubble = null;
     return;
   }
@@ -656,6 +657,7 @@ function markConfirmation(el, confirmed) {
 function answerConfirmation(el, id, confirmed) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   markConfirmation(el, confirmed);
+  recordApproval(id, null, confirmed);
   var payload = { action: "confirm", id: id, confirmed: confirmed };
   var settings = teamSettingsPayload();
   if (settings) payload.team_settings = settings;
@@ -667,16 +669,21 @@ function answerConfirmation(el, id, confirmed) {
   typingEl.classList.add("visible");
 }
 
-// ── Team overview: who is doing what (live) ─────────────────
+// ── Team overview: live topology graph (who is doing what) ──
 //
 // Built from the team's "members" (from /api/v1/agents, derived from the ADK agent tree)
-// and updated by "team" / "plan" / "board" messages from the server. Specialists created
-// at runtime appear as new cards and go away when the next request starts.
+// and updated by "team" / "plan" / "board" messages from the server.
+//   - Graph: hub layout (lead in the middle, members on a ring, external A2A agents
+//     outside) or, for workflow agents, a top-down pipeline. Nodes light up with their
+//     state; every handoff / delegation / A2A call is drawn as a numbered arrow, the
+//     newest one animated. Specialists created at runtime appear as new ✨ nodes and
+//     go away when the next request starts.
+//   - Below: small member chips, what is happening now, your decisions, plan, board.
 
 var teamPanel = document.getElementById("team-panel");
-var tpMembersEl = document.getElementById("tp-members");
-var tpSpecialistsEl = document.getElementById("tp-specialists");
-var tpSpecialistsSection = document.getElementById("tp-specialists-section");
+var tpGraphEl = document.getElementById("tp-graph");
+var tpChipsEl = document.getElementById("tp-chips");
+var tpNowEl = document.getElementById("tp-now");
 var tpStatusEl = document.getElementById("tp-status");
 var tpStatsEl = document.getElementById("tp-stats");
 var tpPlanSection = document.getElementById("tp-plan-section");
@@ -693,8 +700,10 @@ var TP_ROLE_HINTS = {
   tool: "Worker called as a tool (AgentTool); returns its result to the lead",
   step: "Step of a workflow agent: runs in a fixed order",
   specialist: "Created at runtime by spawn_specialist",
-  remote: "External agent of another organisation, reached over A2A \u2013 click for its agent card",
+  remote: "External agent of another organisation, reached over A2A – click for its agent card",
 };
+var TP_FLOW_KINDS = { handoff: "handoff", delegate: "delegate", spawn: "spawn", external: "external" };
+var TP_W = 320, TP_H = 300;
 
 var team = null;  // live state of the selected team, or null for single agents
 
@@ -706,53 +715,22 @@ function setupTeamPanel(agentMeta) {
   }
   team = {
     id: agentMeta.id,
-    members: [],
-    calls: {},       // tool call id -> member (workers as AgentTool, specialists)
+    members: agentMeta.members.map(function (m) {
+      return Object.assign({}, m, { state: "idle", detail: m.role === "remote" ? (m.provider || "") : "" });
+    }),
+    calls: {},       // tool call id -> member (workers as AgentTool, specialists, external)
+    flows: [],       // {from, to, kind} in order: handoffs, delegations, A2A calls
     stats: { handoff: 0, delegate: 0, spawn: 0, external: 0 },
+    approvals: [],   // {id, hint, decision: null | true | false | "skipped"}
     plan: [],
     board: [],
     running: false,
   };
   document.getElementById("tp-team-icon").textContent = agentMeta.icon;
   document.getElementById("tp-team-name").textContent =
-    agentMeta.label + (agentMeta.level ? " · Level " + agentMeta.level : "");
-  tpMembersEl.innerHTML = "";
-  tpSpecialistsEl.innerHTML = "";
-
-  // Workflow steps are drawn inside a box per workflow agent (parallel / loop / sequential);
-  // external A2A agents in a box "outside this app".
-  var groupBoxes = {};
-  var remoteBox = null;
-  agentMeta.members.forEach(function (m) {
-    var member = Object.assign({}, m, { state: "idle", detail: m.role === "remote" ? (m.provider || "") : "" });
-    member.el = createMemberCard(member);
-    var parent = tpMembersEl;
-    if (m.role === "remote") {
-      if (!remoteBox) remoteBox = createGroupBox({ name: "remote", kind: "remote" });
-      parent = remoteBox;
-    } else if (m.group) {
-      if (!groupBoxes[m.group.name]) groupBoxes[m.group.name] = createGroupBox(m.group);
-      parent = groupBoxes[m.group.name];
-    }
-    parent.appendChild(member.el);
-    team.members.push(member);
-  });
+    agentMeta.label + (agentMeta.level ? " · Level " + agentMeta.level : " · external agent");
   teamPanel.style.display = "";
   renderTeamPanel();
-}
-
-function createGroupBox(group) {
-  var box = document.createElement("div");
-  box.className = "tp-group tp-group-" + group.kind;
-  var label = {
-    parallel: "⇉ ParallelAgent · at the same time",
-    loop: "🔁 LoopAgent · max. " + (group.max_iterations || "?") + " rounds",
-    sequential: "\u2192 SequentialAgent \u00B7 then",
-    remote: "\uD83C\uDF10 Outside this app \u00B7 via A2A",
-  }[group.kind] || group.kind;
-  box.innerHTML = '<div class="tp-group-label">' + escapeHtml(label) + "</div>";
-  tpMembersEl.appendChild(box);
-  return box;
 }
 
 function memberLabel(m) {
@@ -760,30 +738,6 @@ function memberLabel(m) {
   var name = m.role === "step" ? m.name.replace(/^(report_|pipeline_)/, "") : m.name;
   if (m.role === "lead") return friendlyAgentName(m.name).replace(/ Agent$/, "");
   return name.replace(/_/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-}
-
-function createMemberCard(m) {
-  var el = document.createElement("div");
-  el.className = "tp-card role-" + m.role;
-  el.title = (m.description || "") + "\n" + (TP_ROLE_HINTS[m.role] || "");
-  var tools = (m.tools && m.tools.length)
-    ? '<div class="tp-tools">' + m.tools.map(function (t) {
-        return '<span class="tp-tool">' + escapeHtml(t) + "</span>";
-      }).join("") + "</div>"
-    : "";
-  el.innerHTML =
-    '<span class="tp-icon">' + iconFor(m.name) + "</span>" +
-    '<div class="tp-info">' +
-      '<div class="tp-name">' + escapeHtml(memberLabel(m)) +
-        ' <span class="tp-role">' + escapeHtml(TP_ROLE_LABELS[m.role] || m.role) + "</span></div>" +
-      '<div class="tp-detail"></div>' + tools +
-    "</div>" +
-    '<span class="tp-state"></span>';
-  if (m.role === "remote") {
-    el.classList.add("tp-clickable");
-    el.onclick = function () { showAgentCard(m.name); };
-  }
-  return el;
 }
 
 function findTeamMember(name) {
@@ -795,13 +749,10 @@ function findTeamMember(name) {
 
 function addSpecialist(data) {
   var member = {
-    name: data.agent, label: data.label, role: "specialist", spawned: true,
+    name: data.agent, label: data.label, role: "specialist", spawned: true, isNew: true,
     tools: data.tools || [], aliases: [], state: "idle", detail: "",
     description: "Specialist created at runtime by " + friendlyAgentName(data.via || ""),
   };
-  member.el = createMemberCard(member);
-  member.el.classList.add("tp-enter");
-  tpSpecialistsEl.appendChild(member.el);
   team.members.push(member);
   return member;
 }
@@ -814,11 +765,44 @@ function handleTeamUpdate(data) {
   if (!member) member = findTeamMember(data.agent);
   if (!member) return;  // e.g. an internal tool of a worker
   if (data.call_id) team.calls[data.call_id] = member;
-  if (data.kind && data.state === "working") team.stats[data.kind] += 1;
+  if (data.kind && data.state === "working") {
+    team.stats[data.kind] += 1;
+    var from = findTeamMember(data.via);
+    if (from && TP_FLOW_KINDS[data.kind]) team.flows.push({ from: from.name, to: member.name, kind: data.kind });
+  }
 
   member.state = data.state;
   member.detail = data.detail || (data.state === "done" ? "finished" : member.detail);
+  if (data.state === "waiting") {
+    member.approvalId = (team.approvals[team.approvals.length - 1] || {}).id;
+    var known = team.approvals.find(function (a) { return a.id === member.approvalId; });
+    if (known && known.decision !== null) applyDecision(member, known.decision);
+  }
   renderTeamPanel();
+}
+
+/** An approval card appeared (decision null) or you answered it (true / false / "skipped"). */
+function recordApproval(id, hint, decision) {
+  if (!team) return;
+  var entry = team.approvals.find(function (a) { return a.id === id; });
+  if (!entry) {
+    entry = { id: id, hint: hint || "", decision: null };
+    team.approvals.push(entry);
+  }
+  if (hint) entry.hint = hint;
+  if (decision !== null && decision !== undefined) {
+    entry.decision = decision;
+    team.members.forEach(function (m) {
+      if (m.state === "waiting" && (!m.approvalId || m.approvalId === id)) applyDecision(m, decision);
+    });
+  }
+  renderTeamPanel();
+}
+
+function applyDecision(member, decision) {
+  if (decision === true) { member.state = "working"; member.detail = "✅ approved by you – continues"; }
+  else if (decision === false) { member.state = "blocked"; member.detail = "⛔ rejected by you"; }
+  else { member.state = "blocked"; member.detail = "⏭ not answered"; }
 }
 
 function handleTeamPlan(steps) {
@@ -838,15 +822,12 @@ function teamRunStarted(newRequest) {
   if (!team) return;
   if (newRequest) {
     // Specialists of the last request leave; everyone else is idle again.
-    team.members = team.members.filter(function (m) {
-      if (!m.spawned) return true;
-      m.el.classList.add("tp-leave");
-      setTimeout(function () { m.el.remove(); renderTeamPanel(); }, 350);
-      return false;
-    });
+    team.members = team.members.filter(function (m) { return !m.spawned; });
     team.members.forEach(function (m) { m.state = "idle"; m.detail = m.role === "remote" ? (m.provider || "") : ""; });
     team.calls = {};
+    team.flows = [];
     team.stats = { handoff: 0, delegate: 0, spawn: 0, external: 0 };
+    team.approvals = [];
     team.plan = [];
     team.board = [];
   }
@@ -866,16 +847,152 @@ function teamRunEnded() {
   renderTeamPanel();
 }
 
+// ── Graph layout ────────────────────────────────────────────
+
+function clampPos(p) {
+  return { x: Math.max(26, Math.min(TP_W - 26, p.x)), y: Math.max(22, Math.min(TP_H - 30, p.y)) };
+}
+
+/** Positions {name: {x, y, r}}, static edges and layer labels for the current members. */
+function layoutTeam() {
+  var pos = {}, edges = [], labels = [];
+  var lead = team.members.find(function (m) { return m.role === "lead"; });
+  var remotes = team.members.filter(function (m) { return m.role === "remote"; });
+
+  if (lead) {
+    // Hub: lead in the middle, members on a ring, external agents outside.
+    var cx = TP_W / 2, cy = TP_H / 2 - 6, R = remotes.length ? 92 : 108;
+    var ring = team.members.filter(function (m) { return ["member", "tool", "specialist"].indexOf(m.role) >= 0; });
+    pos[lead.name] = { x: cx, y: cy, r: 21 };
+    ring.forEach(function (m, i) {
+      var a = -Math.PI / 2 + i * 2 * Math.PI / Math.max(ring.length, 1);
+      pos[m.name] = Object.assign(clampPos({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }), { r: 15, angle: a });
+      edges.push({ from: lead.name, to: m.name, kind: m.role === "tool" ? "tool" : m.role === "specialist" ? "spawn" : "transfer" });
+    });
+    remotes.forEach(function (m, i) {
+      var caller = (m.called_by || []).map(function (n) { return pos[n] ? n : null; }).filter(Boolean)[0];
+      var p = caller && pos[caller].angle !== undefined
+        ? { x: cx + 136 * Math.cos(pos[caller].angle), y: cy + 136 * Math.sin(pos[caller].angle) }
+        : { x: TP_W - 28 - i * 50, y: TP_H - 34 };
+      pos[m.name] = Object.assign(clampPos(p), { r: 15 });
+      edges.push({ from: caller || lead.name, to: m.name, kind: "a2a" });
+    });
+    return { pos: pos, edges: edges, labels: labels };
+  }
+
+  // Workflow: one layer per step; parallel / loop steps side by side.
+  var layers = [];
+  team.members.filter(function (m) { return m.role === "step"; }).forEach(function (m) {
+    var last = layers[layers.length - 1];
+    var groupKind = m.group ? m.group.kind : "sequential";
+    if (last && groupKind !== "sequential" && last.group === m.group.name) last.nodes.push(m);
+    else layers.push({ group: m.group ? m.group.name : null, kind: groupKind, max: m.group && m.group.max_iterations, nodes: [m] });
+  });
+  var top = 34, gap = layers.length > 1 ? (TP_H - 76) / (layers.length - 1) : 0;
+  layers.forEach(function (layer, li) {
+    var y = top + li * gap;
+    layer.nodes.forEach(function (m, i) {
+      var x = 70 + (i + 1) * (TP_W - 90) / (layer.nodes.length + 1);
+      pos[m.name] = { x: x, y: y, r: 16 };
+    });
+    labels.push({ x: 6, y: y + 4, text: { parallel: "⇉ parallel", loop: "🔁 loop ×" + (layer.max || "?") }[layer.kind] || "→ step" });
+    if (layer.kind === "loop" && layer.nodes.length === 2) {
+      edges.push({ from: layer.nodes[0].name, to: layer.nodes[1].name, kind: "loop" });
+    }
+    if (li > 0) {
+      layers[li - 1].nodes.forEach(function (a) {
+        layer.nodes.forEach(function (b) { edges.push({ from: a.name, to: b.name, kind: "step" }); });
+      });
+    }
+  });
+  return { pos: pos, edges: edges, labels: labels };
+}
+
+function svgPath(a, b, bend) {
+  var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+  var sx = a.x + dx / len * (a.r + 2), sy = a.y + dy / len * (a.r + 2);
+  var ex = b.x - dx / len * (b.r + 5), ey = b.y - dy / len * (b.r + 5);
+  var mx = (sx + ex) / 2 - dy / len * bend, my = (sy + ey) / 2 + dx / len * bend;
+  return { d: "M" + sx.toFixed(1) + "," + sy.toFixed(1) + " Q" + mx.toFixed(1) + "," + my.toFixed(1) + " " + ex.toFixed(1) + "," + ey.toFixed(1),
+           mx: (sx + 2 * mx + ex) / 4, my: (sy + 2 * my + ey) / 4 };
+}
+
+function renderTeamGraph() {
+  var L = layoutTeam(), pos = L.pos;
+  var svg = '<svg viewBox="0 0 ' + TP_W + " " + TP_H + '" class="tp-svg" role="img" aria-label="Live topology of the team">' +
+    "<defs>" + ["base", "handoff", "delegate", "spawn", "external"].map(function (k) {
+      return '<marker id="arr-' + k + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">' +
+        '<path d="M0,0 L10,5 L0,10 z" class="arrow-' + k + '"/></marker>';
+    }).join("") + "</defs>";
+
+  L.labels.forEach(function (l) {
+    svg += '<text x="' + l.x + '" y="' + l.y + '" class="tp-layer">' + escapeHtml(l.text) + "</text>";
+  });
+  // Static structure (thin)
+  L.edges.forEach(function (e) {
+    if (!pos[e.from] || !pos[e.to]) return;
+    var p = svgPath(pos[e.from], pos[e.to], e.kind === "loop" ? 14 : 0);
+    svg += '<path d="' + p.d + '" class="tp-edge edge-' + e.kind + '"' +
+      (e.kind === "step" || e.kind === "loop" ? ' marker-end="url(#arr-base)"' : "") +
+      (e.kind === "loop" ? ' marker-start="url(#arr-base)"' : "") + "/>";
+  });
+  // What actually happened in this request (numbered, newest animated)
+  team.flows.forEach(function (f, i) {
+    if (!pos[f.from] || !pos[f.to]) return;
+    var latest = i === team.flows.length - 1;
+    var p = svgPath(pos[f.from], pos[f.to], 10 + (i % 3) * 6);
+    svg += '<path d="' + p.d + '" class="tp-flow flow-' + f.kind + (latest ? " latest" : "") + '" marker-end="url(#arr-' + f.kind + ')"/>' +
+      '<circle cx="' + p.mx.toFixed(1) + '" cy="' + p.my.toFixed(1) + '" r="6.5" class="tp-flow-badge flow-' + f.kind + '"/>' +
+      '<text x="' + p.mx.toFixed(1) + '" y="' + (p.my + 3).toFixed(1) + '" class="tp-flow-num">' + (i + 1) + "</text>";
+  });
+  // Nodes
+  team.members.forEach(function (m) {
+    var p = pos[m.name];
+    if (!p) return;
+    var label = memberLabel(m);
+    if (label.length > 13) label = label.slice(0, 12) + "…";
+    svg += '<g class="tp-node state-' + m.state + " role-" + m.role + (m.isNew ? " is-new" : "") + '" data-name="' + escapeHtml(m.name) + '">' +
+      "<title>" + escapeHtml(memberLabel(m) + " · " + (TP_ROLE_LABELS[m.role] || m.role) + " · " + (TP_STATE_LABELS[m.state] || m.state) +
+        (m.detail ? "\n" + m.detail : "") + "\n" + (TP_ROLE_HINTS[m.role] || "")) + "</title>" +
+      (m.state === "working" || m.state === "waiting" ? '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + (p.r + 4) + '" class="tp-pulse"/>' : "") +
+      '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + p.r + '" class="tp-dot"/>' +
+      '<text x="' + p.x + '" y="' + (p.y + 5) + '" class="tp-emoji" style="font-size:' + (p.r > 18 ? 17 : 13) + 'px">' + iconFor(m.name) + "</text>" +
+      (m.state === "done" ? '<text x="' + (p.x + p.r - 2) + '" y="' + (p.y - p.r + 6) + '" class="tp-badge">✓</text>' : "") +
+      '<text x="' + p.x + '" y="' + (p.y + p.r + 11) + '" class="tp-label">' + escapeHtml(label) + "</text></g>";
+    m.isNew = false;
+  });
+  svg += "</svg>";
+  tpGraphEl.innerHTML = svg;
+  tpGraphEl.querySelectorAll(".tp-node.role-remote").forEach(function (g) {
+    g.addEventListener("click", function () { showAgentCard(g.dataset.name); });
+  });
+}
+
+// ── Panel rendering ─────────────────────────────────────────
+
 function renderTeamPanel() {
   if (!team) return;
+  renderTeamGraph();
 
+  // Small member chips
+  tpChipsEl.innerHTML = "";
   team.members.forEach(function (m) {
-    m.el.classList.remove("state-idle", "state-working", "state-waiting", "state-done", "state-blocked");
-    m.el.classList.add("state-" + m.state);
-    m.el.querySelector(".tp-detail").textContent = m.detail;
-    m.el.querySelector(".tp-state").textContent = TP_STATE_LABELS[m.state] || m.state;
+    var chip = document.createElement("span");
+    chip.className = "tp-chip state-" + m.state + " role-" + m.role;
+    chip.title = memberLabel(m) + " · " + (TP_ROLE_LABELS[m.role] || m.role) + " · " + (TP_STATE_LABELS[m.state] || m.state) +
+      (m.detail ? " – " + m.detail : "");
+    chip.textContent = iconFor(m.name) + " " + memberLabel(m);
+    if (m.role === "remote") chip.onclick = function () { showAgentCard(m.name); };
+    tpChipsEl.appendChild(chip);
   });
-  tpSpecialistsSection.hidden = !tpSpecialistsEl.children.length;
+
+  // What is happening now
+  var active = team.members.filter(function (m) { return m.state === "working" || m.state === "waiting" || m.state === "blocked"; });
+  tpNowEl.innerHTML = active.map(function (m) {
+    return '<div class="tp-now-row state-' + m.state + '"><b>' + iconFor(m.name) + " " + escapeHtml(memberLabel(m)) + "</b> " +
+      escapeHtml(m.detail || TP_STATE_LABELS[m.state]) + "</div>";
+  }).join("");
+  tpNowEl.hidden = !active.length;
 
   // Overall status
   var waiting = team.members.some(function (m) { return m.state === "waiting"; });
@@ -890,10 +1007,27 @@ function renderTeamPanel() {
   var s = team.stats, parts = [];
   if (s.handoff) parts.push("↪ " + s.handoff + (s.handoff === 1 ? " handoff" : " handoffs"));
   if (s.delegate) parts.push("🛠 " + s.delegate + (s.delegate === 1 ? " worker call" : " worker calls"));
-  if (s.spawn) parts.push("\u2728 " + s.spawn + (s.spawn === 1 ? " specialist" : " specialists"));
-  if (s.external) parts.push("\uD83C\uDF10 " + s.external + (s.external === 1 ? " external call" : " external calls"));
+  if (s.spawn) parts.push("✨ " + s.spawn + (s.spawn === 1 ? " specialist" : " specialists"));
+  if (s.external) parts.push("🌐 " + s.external + (s.external === 1 ? " external call" : " external calls"));
   tpStatsEl.textContent = parts.join("  ·  ");
   tpStatsEl.hidden = !parts.length;
+
+  // Your decisions on approval cards in this request
+  var apSection = document.getElementById("tp-approvals-section");
+  var apList = document.getElementById("tp-approvals");
+  apSection.hidden = !team.approvals.length;
+  apList.innerHTML = "";
+  team.approvals.forEach(function (a) {
+    var d = a.decision === true ? ["approved", "✅ Approved"]
+      : a.decision === false ? ["rejected", "⛔ Rejected"]
+      : a.decision === "skipped" ? ["skipped", "⏭ Not answered"]
+      : ["pending", "⏳ Waiting for you"];
+    var li = document.createElement("li");
+    li.className = "tp-approval " + d[0];
+    li.innerHTML = '<span class="tp-approval-state">' + d[1] + "</span>" +
+      '<span class="tp-approval-hint">' + escapeHtml(a.hint) + "</span>";
+    apList.appendChild(li);
+  });
 
   // Plan: a step is marked with the state of the worker it names.
   tpPlanSection.hidden = !team.plan.length;
@@ -1179,7 +1313,9 @@ function replayHistory(messages) {
     }
     if (m.type === "confirm") {
       var el = appendConfirmation(m);
-      if (m.answered !== null && m.answered !== undefined) markConfirmation(el, m.answered);
+      var answered = (m.answered !== null && m.answered !== undefined) ? m.answered : null;
+      if (answered !== null) markConfirmation(el, answered);
+      recordApproval(m.id, m.content, answered);
       currentAgentBubble = null;
       return;
     }

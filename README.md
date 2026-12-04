@@ -334,14 +334,15 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 | 🧠 Orchestrator | 👥 Teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
 | 🤝 Peer Team | 👥 Teams · L5 | entry + 6 peers (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
 
-**Seeing what the team does:** the chat shows each step (handoffs, plan, worker calls, new specialists) as a small status line. When a team is selected, the **Team at work** panel on the right shows the same live, per member:
+**Seeing what the team does:** the chat shows each step (handoffs, plan, worker calls, new specialists, external calls) as a small status line. When a team (or the KARP Fact-Checker) is selected, the **Team at work** panel on the right shows it live as a **topology graph**:
 
-- **One card per member** with its role and state: `idle`, `working` (and what it is doing), `needs you` (waiting for your approval), `done` or `blocked`. The role chip shows the ADK mechanism: `lead` (gets the request), `sub-agent` (via `transfer_to_agent`), `AgentTool` (called like a tool, result goes back to the lead), `step` (part of a workflow agent) or `A2A remote` (an external agent of another organisation, in the box *Outside this app · via A2A* – click it to see its agent card).
-- **Level 1:** the steps are grouped in boxes for their workflow agent – `ParallelAgent` (at the same time), `LoopAgent` (max. 3 rounds), `SequentialAgent` (then).
-- **Level 3:** the orchestrator's plan; the step that is running is highlighted and finished steps get a ✓.
-- **Level 4:** a specialist created at runtime appears as a new ✨ card under *Created at runtime* (with its tools) and goes away when you send the next request.
-- **Level 5:** the shared board with the notes the peers posted.
-- **External agents:** the 🌐 KARP card turns `working` while KARP answers and `needs you` while its approval card waits.
+- **Layout:** teams with a lead are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring next to the agent that calls them. The Report Writer (Level 1) is drawn as a top-down pipeline: `⇉ parallel` → `🔁 loop ×3` → `→ step`.
+- **Live states:** a node pulses green while it works, amber while it waits for your approval, gets a ✓ when done and turns red when blocked; idle nodes are faded. Hover a node for its role and what it is doing, click 🌐 KARP for its agent card.
+- **What happened:** every handoff (green), worker call (violet), new specialist (orange) and external A2A call (blue) of the current request is drawn as a numbered arrow; the newest one is animated. A specialist created at runtime appears as a new ✨ node and goes away when you send the next request.
+- **Now:** under the graph, one line per active member – what it is doing right now.
+- **Members:** small chips with their state (the static structure is in 🗺 Topology).
+- **✋ Your decisions:** every approval card of the request with your answer – ⏳ waiting, ✅ approved, ⛔ rejected or ⏭ not answered; the waiting member shows *needs you* and then *approved by you* or *rejected by you*.
+- **Level 3:** the orchestrator's plan; the step that is running is highlighted and finished steps get a ✓. **Level 5:** the shared board with the notes the peers posted.
 - **Counters** at the top: handoffs, worker calls, new specialists and external calls in this request.
 
 The members come from the agent tree itself (`app/agent_repo/team_structure.py`, sent as `members` by `/api/v1/agents`), so the panel stays correct when a team changes. The live states are `team` / `plan` / `board` messages from `app/handlers/event_presenter.py`. Workers called as `AgentTool` run inside a tool call, so the panel shows when they start and finish, but not their inner steps. The panel is hidden on narrow screens (below 820 px).
