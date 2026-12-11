@@ -86,6 +86,11 @@ TEAM_MAX_HANDOFFS: int = int(os.getenv("TEAM_MAX_HANDOFFS", "6"))
 TEAM_EXTERNAL_MODE: str = os.getenv("TEAM_EXTERNAL_MODE", "ask")
 TEAM_MAX_EXTERNAL: int = int(os.getenv("TEAM_MAX_EXTERNAL", "2"))
 
+# Knowledge base (OKF) – may agents add or update concepts?
+# "off" | "ask" (user approves each concept) | "auto"
+TEAM_OKF_MODE: str = os.getenv("TEAM_OKF_MODE", "ask")
+TEAM_MAX_OKF: int = int(os.getenv("TEAM_MAX_OKF", "2"))
+
 
 # ---------------------------------------------------------------------------
 # External A2A agents
@@ -159,6 +164,23 @@ RAG_AUTO_SYNC: bool = os.getenv("RAG_AUTO_SYNC", "true").lower() == "true"
 # OKF knowledge base: a directory of Markdown files in the Open Knowledge Format.
 # Part of the image, so it works locally and on Cloud Run without any cloud service.
 OKF_PATH: str = os.getenv("OKF_PATH", os.path.join(os.path.dirname(__file__), "knowledge", "okf"))
+# The bundle grows: concepts the agents add (after your approval) and your reviews are
+# stored as a "learned" layer on top of OKF_PATH – in gs://<bucket>/<OKF_LEARNED_PREFIX>
+# (shared by the local app and Cloud Run, survives restarts), or in OKF_LEARNED_DIR
+# when OKF_LEARNED_STORE=local.
+OKF_LEARNED_STORE: str = os.getenv("OKF_LEARNED_STORE", "gcs").lower()  # "gcs" | "local"
+OKF_LEARNED_PREFIX: str = os.getenv("OKF_LEARNED_PREFIX", "okf/").strip("/") + "/"
+OKF_LEARNED_DIR: str = os.getenv("OKF_LEARNED_DIR", "data/okf_learned")
+# How often (seconds) an instance checks the learned layer for changes by other instances.
+OKF_REFRESH_SECONDS: int = int(os.getenv("OKF_REFRESH_SECONDS", "30"))
+
+# Evaluation (🧪 Evals page): eval sets in EVALS_PATH/<agent>/*.evalset.json, results
+# in gs://<bucket>/<EVAL_RESULTS_PREFIX> (or EVAL_RESULTS_DIR when OKF_LEARNED_STORE=local).
+EVALS_PATH: str = os.getenv("EVALS_PATH", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "evals"))
+EVAL_RESULTS_PREFIX: str = os.getenv("EVAL_RESULTS_PREFIX", "evals/history/").strip("/") + "/"
+EVAL_RESULTS_DIR: str = os.getenv("EVAL_RESULTS_DIR", "data/eval_history")
+# Judge model of the LLM-as-judge metrics (ADK's default gemini-2.5-flash is not offered in europe-west3).
+EVAL_JUDGE_MODEL: str = os.getenv("EVAL_JUDGE_MODEL", "gemini-3.5-flash")
 
 
 # ---------------------------------------------------------------------------

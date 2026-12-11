@@ -18,6 +18,7 @@ from app.agent_repo.team_structure import topology
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
 from app.context.okf import get_bundle
+from app.context.okf.okf_editor import remove_concept, verify_concept
 from app.context.rag.rag_engine_handler import RAG_PREFIX, rag_engine_handler
 from app.handlers.agent_team_app import app_name_for
 from app.handlers.agent_team_handler import TITLE_KEY
@@ -308,6 +309,78 @@ async def get_okf_concept(id: str = Query(..., description="Concept id, e.g. con
     if concept is None:
         return {"error": f"No concept '{id}'"}
     return bundle.detail(concept)
+
+
+@agent_router.post("/okf/verify")
+async def verify_okf_concept(id: str = Query(..., description="Concept id")) -> dict:
+    """Mark a concept as checked by you (trust: human-reviewed). Stored in the learned layer."""
+    return await asyncio.to_thread(verify_concept, id)
+
+
+@agent_router.delete("/okf/concept")
+async def delete_okf_concept(id: str = Query(..., description="Concept id")) -> dict:
+    """Remove a learned concept, revert a changed one to its original, or withdraw a review."""
+    return await asyncio.to_thread(remove_concept, id)
+
+
+# ── Evaluation (🧪 Evals page) ─────────────────────────────────────────
+
+
+class EvalRunRequest(BaseModel):
+    agent: str
+    eval_set_id: str
+    case_ids: list[str] | None = None
+    metrics: list[dict] | None = None   # [{"name": ..., "threshold": ...}]; default: test_config.json
+    num_runs: int = 1
+
+
+@agent_router.get("/evals")
+async def get_evals() -> dict:
+    """Eval sets (evals/<agent>/*.evalset.json) with their cases, and the metrics the page offers."""
+    from app.evaluation import eval_runner
+
+    try:
+        sets = await asyncio.to_thread(eval_runner.list_eval_sets)
+    except Exception as e:
+        return {"sets": [], "metrics": eval_runner.METRICS, "error": str(e)}
+    return {"sets": sets, "metrics": eval_runner.METRICS, "judge_model": config.EVAL_JUDGE_MODEL,
+            "store": eval_runner.get_results_store().describe()}
+
+
+@agent_router.post("/evals/run")
+async def post_eval_run(req: EvalRunRequest) -> dict:
+    """Run an eval set with ADK's LocalEvalService (inference + scoring) and store the result."""
+    from app.evaluation import eval_runner
+
+    try:
+        return await eval_runner.run_eval(req.agent, req.eval_set_id, case_ids=req.case_ids,
+                                          metrics=req.metrics, num_runs=req.num_runs)
+    except ModuleNotFoundError as e:
+        return {"status": "error", "errors": [f"Eval dependencies missing ({e}) – install google-adk[eval]."]}
+    except Exception as e:
+        return {"status": "error", "errors": [str(e)]}
+
+
+@agent_router.get("/evals/history")
+async def get_eval_history(agent: str, eval_set_id: str) -> dict:
+    """All stored runs of one eval set (oldest first)."""
+    from app.evaluation import eval_runner
+
+    try:
+        return {"runs": await asyncio.to_thread(eval_runner.history, agent, eval_set_id)}
+    except Exception as e:
+        return {"runs": [], "error": str(e)}
+
+
+@agent_router.delete("/evals/history")
+async def delete_eval_run(agent: str, eval_set_id: str, run_id: str) -> dict:
+    """Delete one stored run."""
+    from app.evaluation import eval_runner
+
+    try:
+        return {"deleted": await asyncio.to_thread(eval_runner.delete_run, agent, eval_set_id, run_id)}
+    except Exception as e:
+        return {"deleted": False, "error": str(e)}
 
 
 # ── RAG corpus management ───────────────────────────────────────────────

@@ -24,7 +24,6 @@ __pycache__
 
 # Tests & dev tooling
 tests/
-evals/
 htmlcov/
 .coverage
 .pytest_cache

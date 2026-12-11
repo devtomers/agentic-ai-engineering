@@ -220,6 +220,7 @@ _TOOL_NOTES = {
     "okf_search": "searches the OKF knowledge base (keywords)",
     "okf_read": "opens one OKF concept with its links",
     "okf_browse": "lists an OKF directory (index.md)",
+    "okf_propose": "adds or updates an OKF concept (marked unverified until you check it)",
     "load_artifacts": "reads uploaded files",
     "preload_memory": "loads Memory Bank facts",
     "load_memory": "searches Memory Bank",

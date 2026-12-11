@@ -51,7 +51,7 @@ Services the app uses on Cloud Run:
 | `deploy/cloudbuild.yaml` | Cloud Build pipeline: builds and pushes the image, then deploys it |
 | `scripts/setup_iam.sh` | One-time setup: enables the APIs and grants the IAM roles |
 
-The image installs exactly the package versions in `uv.lock`, without the `dev` group. The ADK evaluation tools are therefore not in the image: evals run locally only.
+The image installs exactly the package versions in `uv.lock`, without the `dev` group (test tools). It contains the ADK evaluation tools and `evals/`, so the **🧪 Evals** page also works on Cloud Run (one run must finish within the request timeout, hence max. 3 runs per case). Eval results and the concepts the agents add to the knowledge base are stored in the bucket (`evals/history/`, `okf/`), so they survive deploys.
 
 ### 1.3 One-time setup
 

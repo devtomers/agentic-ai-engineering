@@ -17,46 +17,63 @@ Ask it to summarize a document, research a topic, quiz you or write a report. Be
 
 ### Contents
 
+- [Quickstart](#quickstart)
 - [The teams](#the-teams)
-- [What you see](#what-you-see)
-- [What you control](#what-you-control)
-- [Where it runs](#where-it-runs)
+- [What you see and control](#what-you-see-and-control)
 - [Getting started](#getting-started)
   - [1. Prerequisites](#1-prerequisites)
   - [2. Google Cloud Setup](#2-google-cloud-setup)
-    - [2.1 Create a GCP project](#21-create-a-gcp-project)
-    - [2.2 Set a GCP billing limit](#22-set-a-gcp-billing-limit)
-    - [2.3 Google Login & Authentication](#23-google-login--authentication)
-    - [2.4 Create a Cloud Storage bucket](#24-create-a-cloud-storage-bucket)
-    - [2.5 Enable the Gemini Enterprise Agent Platform API](#25-enable-the-gemini-enterprise-agent-platform-api)
-  - [3. IDE Setup — VS Code (Recommended)](#3-ide-setup--vs-code-recommended)
-    - [3.1 Create the virtual environment and select the interpreter](#31-create-the-virtual-environment-and-select-the-interpreter)
-    - [3.2 AI Coding Assistant — Claude Code in VS Code](#32-ai-coding-assistant--claude-code-in-vs-code)
+  - [3. Python environment](#3-python-environment)
   - [4. Project Setup](#4-project-setup)
   - [5. Configure `.env`](#5-configure-env)
   - [6. Run the Application locally](#6-run-the-application-locally)
-    - [6.1 Conversations: tabs and persistent sessions](#61-conversations-tabs-and-persistent-sessions)
-    - [6.2 Inspector: events, state and session](#62-inspector-events-state-and-session)
+    - [6.1 Conversations and sessions](#61-conversations-and-sessions)
+    - [6.2 Inspector](#62-inspector)
     - [6.3 Add course documents (RAG)](#63-add-course-documents-rag)
     - [6.4 Knowledge base (OKF)](#64-knowledge-base-okf)
-    - [6.5 Memory: one shared memory of you](#65-memory-one-shared-memory-of-you)
+    - [6.5 Memory](#65-memory)
     - [6.6 Run with Docker](#66-run-with-docker)
     - [6.7 Tracing (OpenTelemetry)](#67-tracing-opentelemetry)
-    - [6.8 Evaluate an agent (ADK eval)](#68-evaluate-an-agent-adk-eval)
-  - [7. Working with Claude Code](#7-working-with-claude-code)
-    - [7.1 Chat with Claude Code](#71-chat-with-claude-code)
-    - [7.2 Using Claude Code in this project](#72-using-claude-code-in-this-project)
+    - [6.8 Evaluate an agent (ADK eval, 🧪 Evals page)](#68-evaluate-an-agent-adk-eval--evals-page)
+  - [7. Deploy to Cloud Run](#7-deploy-to-cloud-run)
   - [8. MCP Server](#8-mcp-server)
   - [9. Agents and Agent Teams](#9-agents-and-agent-teams)
-    - [9.1 How the Report Writer works (Level 1 – fixed workflow)](#91-how-the-report-writer-works-level-1--fixed-workflow)
-    - [9.2 How the Study Team works (Level 2 – dynamic routing)](#92-how-the-study-team-works-level-2--dynamic-routing)
-    - [9.3 How the Orchestrator works (Level 3 – dynamic planning, Level 4 – dynamic team building)](#93-how-the-orchestrator-works-level-3--dynamic-planning-level-4--dynamic-team-building)
-    - [9.4 How the Peer Team works (Level 5 – self-organizing team)](#94-how-the-peer-team-works-level-5--self-organizing-team)
+    - [9.1 Report Writer (Level 1 – fixed workflow)](#91-report-writer-level-1--fixed-workflow)
+    - [9.2 Study Team (Level 2 – dynamic routing)](#92-study-team-level-2--dynamic-routing)
+    - [9.3 Orchestrator (Level 3 – dynamic planning, Level 4 – dynamic team building)](#93-orchestrator-level-3--dynamic-planning-level-4--dynamic-team-building)
+    - [9.4 Peer Team (Level 5 – self-organizing team)](#94-peer-team-level-5--self-organizing-team)
     - [9.5 External agent via A2A: KARP Fact-Checker](#95-external-agent-via-a2a-karp-fact-checker)
-    - [9.6 How the Report Graph works (graph-based workflow)](#96-how-the-report-graph-works-graph-based-workflow)
-    - [9.7 Summarize + Evaluate: our own external agent via A2A](#97-summarize--evaluate-our-own-external-agent-via-a2a)
-    - [9.8 How Deep Research works (dynamic workflow)](#98-how-deep-research-works-dynamic-workflow)
-    - [9.9 Team structures of the lecture and where to find them](#99-team-structures-of-the-lecture-and-where-to-find-them)
+    - [9.6 Report Graph (graph-based workflow)](#96-report-graph-graph-based-workflow)
+    - [9.7 Summarize + Evaluate: our own A2A agent](#97-summarize--evaluate-our-own-a2a-agent)
+    - [9.8 Deep Research (dynamic workflow)](#98-deep-research-dynamic-workflow)
+    - [9.9 Team structures of the lecture](#99-team-structures-of-the-lecture)
+- [Project structure](#project-structure)
+
+### Quickstart
+
+You need Python 3.15, the [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) and a Google Cloud project with billing ([details](#getting-started)).
+
+```bash
+# 1. Get the code
+git clone https://github.com/devtomers/agentic-ai-engineering.git && cd agentic-ai-engineering
+
+# 2. Log in to Google Cloud and enable the APIs
+gcloud init
+gcloud auth application-default login
+gcloud services enable aiplatform.googleapis.com cloudresourcemanager.googleapis.com
+
+# 3. Create a bucket (name must be globally unique)
+gcloud storage buckets create gs://agentic-ai-eng-<PROJECT_ID> --location=europe-west3 --uniform-bucket-level-access
+
+# 4. Configure: set GOOGLE_APPLICATION_CREDENTIALS, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_STORAGE_BUCKET
+cp .env.example .env
+
+# 5. Install and run
+pip install uv && uv sync
+uv run uvicorn agentic_ai_main:app --port 8000
+```
+
+Open **http://localhost:8000** – the Welcome agent answers. Next: pick an agent or team in the sidebar, **❓ Manual** explains the UI, **🧪 Evals** runs the evaluation. Docker: [6.6](#66-run-with-docker), Cloud Run: [7](#7-deploy-to-cloud-run).
 
 ### The teams
 
@@ -79,248 +96,99 @@ Ask it to summarize a document, research a topic, quiz you or write a report. Be
   </tr>
 </table>
 
-Plus single agents for everyday tasks – **Welcome** (also answers questions about the lecture from the knowledge base and the course documents), **Summarizer, Researcher, Course Expert** (OKF knowledge base + RAG on the course documents) and **Tutor** (remembers your weak topics) – and **🌐 KARP Fact-Checker**, a public agent of another company that lets GPT, Gemini, Grok and Claude check a claim.
+Plus single agents for everyday tasks – **Welcome** (also answers questions about the lecture), **Summarizer, Researcher, Course Expert** (knowledge base + course documents) and **Tutor** (remembers your weak topics) – and **🌐 KARP Fact-Checker**, a public agent of another company that lets four models from different vendors check a claim.
 
-### What you see
+### What you see and control
 
 - **Team panel** – the team as a live graph: who works, every handoff and call as a numbered arrow, results flowing back, plus a log of what each agent did.
-- **🗺 Topology** – the full agent tree of a team: types, models, tools, guards, graph edges.
-- **🔍 Inspector** – the raw view at the bottom: every ADK event, the session state and what changed, a timeline.
-- **Tabs** – every conversation is a persistent session you can come back to.
-- **❓ Manual** – every function of the app on one page (`/manual`).
+- **🗺 Topology** – the full ADK agent tree of a team: types, models, tools, guards, graph edges.
+- **🔍 Inspector** – every raw ADK event, the session state and a timeline.
+- **🎛️ Settings** – how far the teams may go: *Off*, *Ask me* or *Auto*, each with a limit per request (worker calls, new specialists, peer handoffs, calls to external agents, new knowledge-base concepts). With *Ask me* the run pauses for your approval.
+- **📖 Knowledge** – the knowledge base grows: agents propose new concepts, you check, keep or remove them.
+- **🧪 Evals** – run the ADK eval sets and see scores, tool calls, judge verdicts and the history as charts (`/evals`).
+- **❓ Manual** – every function of the web app on one page (`/manual`, source `app/ui/manual.html`).
 
-### What you control
-
-In **🎛️ Settings** you decide how far the teams may go – *Off*, *Ask me* or *Auto*, each with a limit per request: worker calls of the Orchestrator, new specialists (and their tools), handoffs between peers, and calls to external agents. With *Ask me*, the run pauses for your approval.
-
-### Where it runs
-
-Locally (`uvicorn` or Docker, sessions in SQLite) and on Google Cloud Run (Agent Runtime sessions, Memory Bank, RAG Engine). All agents are also reachable as an **MCP server** at `/mcp`, and our own A2A agent runs as a second Cloud Run service (or on Hugging Face).
-
-The guide below covers setup and configuration; section 9 explains every team in detail.
+It runs locally (`uvicorn` or Docker, sessions in SQLite) and on Google Cloud Run (Agent Runtime sessions, Memory Bank, RAG Engine). All agents are also reachable as an **MCP server** at `/mcp`; our own A2A agent runs as a second Cloud Run service.
 
 ---
 
 ## Getting started
 
-This guide walks you through setting up a GCP account, the Google Cloud CLI, and the agentic AI application that we will extend throughout the lecture. Follow all steps in order. By the end you will have the application running locally — a greeting agent will be ready to answer your questions and help you prepare for the upcoming sessions.
+Follow the steps in order. At the end the app runs locally and the Welcome agent answers.
 
 ## 1. Prerequisites
 
-Install
-- [Python 3.15.2](https://www.python.org/downloads/release/python-3152/)
-  - **Windows:** check "Add Python to PATH" during installation, or set manually:
-    - `PATH` — add `C:\Users\<YOU>\AppData\Local\Programs\Python\Python315\` and `...\Scripts\`
-    - `PYTHONPATH` — (optional) path to your project root so imports resolve correctly
-  - **macOS / Linux:** Python is typically available on `PATH` automatically after install
-- Create a [Google Cloud Platform](https://console.cloud.google.com) account if you don't already have one
-- Install [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) following the instructions in the link.
+- [Python 3.15.2](https://www.python.org/downloads/release/python-3152/) (Windows: tick "Add Python to PATH")
+- A [Google Cloud](https://console.cloud.google.com) account and the [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk)
+- Optional: Docker, an IDE such as [VS Code](https://code.visualstudio.com/)
 
 ## 2. Google Cloud Setup
 
 ### 2.1 Create a GCP project
 
-1. Go to [Google Cloud Console — New Project](https://console.cloud.google.com/projectcreate)
-2. Enter a **Project name** (e.g. `agentic-ai-engineering`)
-3. Select a **Billing account** (required for Gemini Enterprise Agent Platform and Cloud Run)
-4. Click **Create** and wait for the project to be provisioned
-5. Note your **Project ID** (shown below the project name) — you will need it in later steps
-
-> **Tip:** The project ID is immutable and globally unique. It may differ from the project name.
+[Create a project](https://console.cloud.google.com/projectcreate) with a billing account and note its **Project ID** (it can differ from the name).
 
 ### 2.2 Set a GCP billing limit
 
-1. Open the [Google Cloud Console - Billing](https://console.cloud.google.com/billing)
-2. Select the **billing account** linked to your project
-3. In the left menu, click **Budgets & Alerts**
-4. Click **Create Budget**
-5. Choose:
-   - **Scope:** Billing account or project
-   - **Budget amount:** e.g. $50/month
-6. Set **alert thresholds:** 50%, 90%, 100%
-
-This will notify you by email when spending reaches each threshold.
-
+[Billing](https://console.cloud.google.com/billing) → your billing account → **Budgets & Alerts** → **Create Budget**, e.g. $50/month with alerts at 50 %, 90 % and 100 %.
 
 ### 2.3 Google Login & Authentication
 
-Initialize gcloud and log in:
-
 ```bash
-gcloud init
-```
-
-List authenticated accounts:
-
-```bash
-gcloud auth list
-```
-
-If necessary, switch to the correct account:
-
-```bash
-gcloud config set account <YOUR_ACCOUNT_EMAIL>
-```
-
-Verify the active project:
-
-```bash
-gcloud config get-value project
-```
-
-Set the active project, if necessary:
-
-```bash
+gcloud init                                              # log in, pick the project
 gcloud config set project <PROJECT_ID>
+gcloud auth application-default login                    # Application Default Credentials (ADC)
+gcloud auth application-default set-quota-project <PROJECT_ID>   # only if an error asks for it
 ```
 
-Log in and create Application Default Credentials (ADC):
-
-```bash
-gcloud auth application-default login
-```
-
-Set the ADC quota project, if a corresponding error message appears:
-
-```bash
-gcloud auth application-default set-quota-project <PROJECT_ID>
-```
-
-> **Note:** The ADC credentials file is saved at:
-> - **Windows:** `%APPDATA%\gcloud\application_default_credentials.json`
-> - **macOS / Linux:** `~/.config/gcloud/application_default_credentials.json`
->
-> Add this path to your `.env` as `GOOGLE_APPLICATION_CREDENTIALS`.
-
-More help: [gcloud CLI cheat sheet](https://docs.cloud.google.com/sdk/docs/cheatsheet)
+The ADC file is at `~/.config/gcloud/application_default_credentials.json` (Windows: `%APPDATA%\gcloud\…`); put this path into `.env` as `GOOGLE_APPLICATION_CREDENTIALS`.
 
 ### 2.4 Create a Cloud Storage bucket
 
-Create a bucket to store agent artifacts:
+The bucket holds artifacts, uploaded course documents and evaluation results:
 
 ```bash
-gcloud storage buckets create gs://<BUCKET_NAME> \
-  --project=<PROJECT_ID> \
-  --location=europe-west3 \
-  --uniform-bucket-level-access
+gcloud storage buckets create gs://<BUCKET_NAME> --project=<PROJECT_ID> \
+  --location=europe-west3 --uniform-bucket-level-access
 ```
 
-Replace `<BUCKET_NAME>` with a globally unique name (e.g. `agentic-ai-eng-<PROJECT_ID>`), then set it in `.env`:
-
-```env
-GOOGLE_CLOUD_STORAGE_BUCKET=<BUCKET_NAME>
-```
-
-> **Note:** Bucket names are globally unique across all GCP projects. A common convention is to include your project ID in the name to avoid conflicts.
+Bucket names are globally unique, e.g. `agentic-ai-eng-<PROJECT_ID>`. Set it in `.env` as `GOOGLE_CLOUD_STORAGE_BUCKET`.
 
 ### 2.5 Enable the Gemini Enterprise Agent Platform API
 
-Enable the [Gemini Enterprise Agent Platform API](https://console.cloud.google.com/apis/enableflow?apiid=aiplatform.googleapis.com) (formerly Vertex AI, service ID `aiplatform.googleapis.com`), or run:
+```bash
+gcloud services enable aiplatform.googleapis.com cloudresourcemanager.googleapis.com --project=<PROJECT_ID>
+```
+
+`aiplatform` is the Gemini Enterprise Agent Platform (formerly Vertex AI). The Resource Manager API is needed by the RAG import: without it, importing from your own bucket fails with a misleading *"Bucket … does not belong to project …"*.
+
+## 3. Python environment
 
 ```bash
-gcloud services enable aiplatform.googleapis.com --project=<PROJECT_ID>
+python -m venv .venv
+source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
 ```
 
-Also enable the **Cloud Resource Manager API** – the RAG import needs it:
-
-```bash
-gcloud services enable cloudresourcemanager.googleapis.com --project=<PROJECT_ID>
-```
-
-Before every import into the RAG corpus, the `agentplatform` library checks that the Cloud Storage bucket belongs to your project (protection against bucket squatting). It looks up your project number with the Resource Manager API. If that API is disabled, the check fails silently and the import reports a misleading *"Bucket gs://… does not belong to project …"* – even for your own bucket.
-
-
-## 3. IDE Setup — VS Code (Recommended)
-
-Install [Visual Studio Code](https://code.visualstudio.com/) and open the project folder.
-
-### 3.1 Create the virtual environment and select the interpreter
-
-VS Code can create the `.venv` and register the Python interpreter in one step — no terminal required:
-
-1. Open the Command Palette: `Ctrl+Shift+P`
-2. Type **Python: Create Environment** and press Enter
-3. Select **Venv**
-4. Select **Python 3.15.2** as the base interpreter
-5. When asked which dependencies to install, tick **`pyproject.toml`** — VS Code will install all packages automatically
-
-VS Code sets the new environment as the active interpreter immediately. You will see **('.venv': venv)** in the status bar at the bottom-left. New terminals opened inside VS Code will have the environment activated automatically.
-
-> **Tip:** If the `.venv` already exists (e.g. created with `python -m venv .venv` in the terminal), skip the steps above. Use **Python: Select Interpreter** instead and choose the **('.venv': venv)** entry.
-
-Activate the virtual environment:
-
-**Windows (PowerShell):**
-```powershell
-& .\.venv\Scripts\Activate.ps1
-```
-
-**macOS / Linux (bash / zsh):**
-```bash
-source .venv/bin/activate
-```
-
-### 3.2 AI Coding Assistant — Claude Code in VS Code
-
-[Claude Code](https://code.claude.com/docs/en/vs-code) is the agentic coding assistant we use throughout the lecture. It runs inside VS Code, reads the project, explains code, proposes changes as diffs, and runs commands. It is included with a Claude Pro subscription. You don't need an API key.
-
-> **Note:** This guide covers VS Code only. If you use a different IDE, you are responsible for setting up Claude Code there yourself. The [Claude Code documentation](https://code.claude.com/docs) is a good starting point.
-
-#### Subscribe to Claude Pro with monthly billing
-
-1. Go to [claude.ai](https://claude.ai) and sign up or log in
-2. Click your initials or name in the lower-left corner, then **Settings → Billing**
-3. Click **Upgrade plan**, then **Get Pro plan**
-4. Select the **monthly** billing period
-5. Enter your payment details and click **Subscribe**
-
-#### Install the VS Code extension
-
-Requires **VS Code 1.94.0 or later** (check under **Help → About**).
-
-1. Open the Extensions view: `Ctrl+Shift+X` (macOS: `Cmd+Shift+X`)
-2. Search for **Claude Code** (publisher: Anthropic, ID `anthropic.claude-code`) and click **Install**
-3. If the extension doesn't appear afterwards, run **Developer: Reload Window** from the Command Palette
-
-#### Sign in with your Pro account
-
-1. Open Claude Code: click the **Spark icon** in the editor toolbar (top-right, visible when a file is open) or in the Activity Bar (left). You can also click **✻ Claude Code** in the status bar (bottom-right).
-2. Click **Sign in** and complete authorization in the browser using your Claude Pro account
-3. Return to VS Code. The **Learn Claude Code** walkthrough appears, and you can reopen it later via **Claude Code: Open Walkthrough**.
-
-See [section 7](#7-working-with-claude-code) for how to use Claude Code.
+In VS Code, **Python: Create Environment → Venv** does the same and selects the interpreter.
 
 ## 4. Project Setup
 
-With the `.venv` activated (section 3.1), install [uv](https://docs.astral.sh/uv/) into it. You don't need a global uv installation:
-
 ```bash
 pip install uv
-```
-
-Install dependencies and set up the project:
-
-```bash
 uv lock
 uv sync
 uv pip install -e .
 ```
 
-`uv sync` also installs the `dev` dependency group: pytest and the ADK evaluation tools (see [6.8](#68-evaluate-an-agent-adk-eval)). The Cloud Run image doesn't include them.
+`uv sync` also installs the `dev` group (pytest). The ADK evaluation tools (`google-adk[eval]`) are a regular dependency, see [6.8](#68-evaluate-an-agent-adk-eval--evals-page).
 
 ## 5. Configure `.env`
-
-Copy the example and fill in your values:
 
 ```bash
 cp .env.example .env
 ```
 
-Required variables:
-
-- `GOOGLE_APPLICATION_CREDENTIALS` — path to your ADC credentials file
-- `GOOGLE_CLOUD_PROJECT` — your GCP project ID
-- `GOOGLE_CLOUD_STORAGE_BUCKET` — your Cloud Storage bucket name
+Required: `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_STORAGE_BUCKET`. Everything else is optional and documented in [.env.example](.env.example) (models, session backend, team defaults `TEAM_*`, RAG, memory, MCP, tracing).
 
 ## 6. Run the Application locally
 
@@ -328,124 +196,82 @@ Required variables:
 uvicorn agentic_ai_main:app --reload --port 8000
 ```
 
-The application will be available at **http://localhost:8000**. The chat interface is served at the root path `/`. **❓ Manual** in the header opens `/manual` – a compact user manual of every function of the web app (`app/ui/manual.html`); keep it in step with the UI.
+Open **http://localhost:8000**. The **Welcome agent** greets you: it helps with the setup and answers questions about the lecture from the knowledge base and the course documents. **❓ Manual** in the header explains every function of the UI.
 
-When you open the chat, the **greeting agent** welcomes you. It is the default agent: a teaching assistant for this lecture. Ask it for help with setting up and running the project, for resources to prepare for the upcoming sessions, or about the lecture's content – it answers those from the knowledge base (OKF, see 6.4) and the course documents (RAG, see 6.3) and names the source.
+### 6.1 Conversations and sessions
 
-### 6.1 Conversations: tabs and persistent sessions
+Every conversation is its own ADK session and is kept when you switch: one tab per conversation, **+** next to an agent starts a new one, **🕘** lists open and closed conversations to reopen or delete. Reopening replays messages, status lines, approvals and the team overview. Each conversation starts with a fixed introduction of the agent (`app/agent_repo/intros.py` – shown by the browser, no LLM call, not part of the model's context).
 
-Every conversation is its own ADK session, and **nothing is deleted when you switch**:
+| `SESSION_BACKEND` | Storage | Default |
+|---|---|---|
+| `SQLITE` | `data/sessions.db` (`SESSION_DB_PATH`) | locally |
+| `VERTEX` | Agent Runtime (`VertexAiSessionService`) | on Cloud Run |
+| `IN_MEMORY` | process memory, lost on restart | – |
 
-- **Tabs** above the chat: one tab per conversation. **New Session** starts a new conversation with the current agent.
-- **Every agent and team in the sidebar** has a **+** (new conversation with exactly this agent) and, as soon as it has open tabs, a counter such as **2 ▾**. Click the counter for a dropdown with its open conversations – title, *open now* / *5 min ago*, × to close – and **+ New conversation**; click a conversation to switch to it. A click elsewhere closes the dropdown.
-- **Clicking an agent or team** in the sidebar (🤖 Agents / 👥 Teams) goes to its open tab – or, if it has none, **resumes its last conversation** (only an agent you never used starts a new one).
-- **Closing:** **×** closes a tab, **Close others** closes all tabs except the active one. Closing only *hides* the conversation – it stays on the server and can be reopened. A conversation in which you never wrote anything is deleted when you close it.
-- **🕘 All conversations** has two lists: **Open tabs** and **Closed – kept on the server**. Click a conversation to reopen it, 🗑 deletes one for good, **Delete all closed conversations** cleans up in one go.
-- Reopening a tab replays the stored conversation: messages, status lines, approval cards and the team overview. An approval that is still open can be answered then; one you skipped by sending a new message shows as *not answered*.
-- A tab is named after your first message. Every conversation starts with a **fixed introduction** of the agent or team: what it can do, how it is organized (members, tools, flow, limits) and an example request. The texts are in `app/agent_repo/intros.py`; the browser shows them directly – **no LLM call, no tokens** – and they are not stored in the session, so they never become part of the model's context. Update them when an agent's tools or members change.
+On Agent Runtime all agents share one reasoning engine, so each session is tagged with its app (`session_app` in the state, `app/handlers/session_handler.py`) to list it under the right agent.
 
-Where sessions are stored is set by `SESSION_BACKEND`:
+**📎 Artifacts** – PDFs the agents create and files you upload are stored per conversation in the bucket (`GcsArtifactService`). The panel shows the current chat or all artifacts of all conversations; local and Cloud Run share the bucket.
 
-| Value | Storage | Survives a restart? | Default |
-|---|---|---|---|
-| `SQLITE` | Local file `data/sessions.db` (`SESSION_DB_PATH`) | yes | locally |
-| `VERTEX` | Agent Runtime (`VertexAiSessionService`) | yes | on Cloud Run |
-| `IN_MEMORY` | Process memory | no | – |
+### 6.2 Inspector
 
-The open tabs are remembered in the browser (`localStorage`); the conversations themselves are on the server. The REST API offers `GET /api/v1/sessions` (all conversations, each once) and `DELETE /api/v1/sessions?agent_id=…&session_id=…` (answers `{"status": "error", …}` if it fails – the UI then shows a message instead of silently keeping the conversation).
-
-**Which agent a session belongs to:** every new session gets its app in the state key `session_app` (`app/handlers/session_handler.py`). On Agent Runtime all agents share one reasoning engine, and `VertexAiSessionService.list_sessions` ignores `app_name` – without the tag every conversation would be listed once per agent (and could be resumed by the wrong agent). So the handler lists the engine once and sorts the sessions by their tag; `get_session` refuses another agent's session. Sessions from before the tag are assigned by the authors of their events (and tagged with your next message); empty ones are not listed.
-
-**📎 Artifacts** – files the agents create (PDF reports) and files you upload are stored per conversation in the bucket (`GcsArtifactService`: `<app>/<user>/<session>/<file>/<version>`). The panel has two views:
-
-- **Current chat** – the files of the open conversation.
-- **All artifacts** – every file of every agent and conversation, newest first (`GET /api/v1/artifacts/all`, read straight from the bucket, no LLM). Each entry shows the agent, the conversation (its tab name, or *chat in the cloud app* / *chat in the local app* / *deleted chat* / *via MCP*), date and size; click to download, 💬 opens the conversation. Local and Cloud Run use the same bucket, so both apps see all files – but only their own conversations.
-
-The choice is remembered in the browser.
-
-**One run per conversation:** if the same conversation is open in two windows and both send at the same time, the second one waits (*"This conversation is busy in another window…"*) instead of writing conflicting events. Should it still happen (e.g. on several Cloud Run instances), the chat asks you to reopen the tab.
-
-### 6.2 Inspector: events, state and session
-
-The **🔍 Inspector** bar at the bottom of the window opens a drawer (click it, **Ctrl+`** or **Alt+I**; drag its top edge to resize). It shows the raw view of the open conversation – what ADK really stored – and updates live while a request runs:
-
-| Tab | What you see |
-|---|---|
-| **📜 Events** | Every ADK event, grouped by request: time since the request started, author, kinds (`text`, `call`, `result`, `transfer`, `state`, `approval`, `artifact`, `file`, `thought`, `error`), a summary and the tokens. Click a row for its JSON. Search, filter by agent and kind, **⬇ JSONL** exports the log. |
-| **🧠 State** | `session.state` as a tree. Keys changed in the last request are highlighted, each key is tagged (`settings`, `session`, `temp`, `user`, `app`). On the right: every `state_delta`, newest first – e.g. `output_key` results, the board, the plan, the session title. |
-| **🗂 Session** | Session ID, agent, app name, user, storage (SQLite / Agent Runtime / in memory), last update, number of requests and events, total tokens, artifacts, a link to the raw JSON. |
-| **⏱ Timeline** | One request as bars: when each agent worked (from the event timestamps) and how long each tool call took – striped bars for AgentTools and A2A calls, so parallel calls and slow steps are visible. |
-
-Long texts, tool arguments and results are shortened and file contents are never sent back. The data comes from `GET /api/v1/inspect?agent_id=…&session_id=…` (`app/handlers/inspector.py`) and from `inspect` messages during a run.
+The **🔍 Inspector** at the bottom (**Ctrl+`** or **Alt+I**) shows what ADK really stored for the open conversation, live: **Events** (every ADK event, filter, JSONL export), **State** (`session.state` with the changes of the last request), **Session** (IDs, storage, tokens) and **Timeline** (when each agent and tool call ran). Source: `GET /api/v1/inspect`, `app/handlers/inspector.py`.
 
 ### 6.3 Add course documents (RAG)
 
-All agents share **one** **Vertex AI RAG Engine** corpus (`agentic-ai-engineering-rag`, created automatically on the first start). It is searched by the agents whose job is the lecture: the 📚 Course Expert, the 👋 Welcome agent (questions about the lecture), the 🧑‍🏫 Tutor, the course-research steps of 📄 Report Writer and 🕸️ Report Graph, the `course_expert` of the Study Team, Orchestrator and Peer Team, and the course researcher of 🧬 Deep Research. Agents with another job (Summarizer, web Researcher, Fact-Checker) do not search it. Adding documents needs no extra step:
+All agents share one **Vertex AI RAG Engine** corpus (created on the first start). Agents whose job is the lecture search it (Course Expert, Welcome, Tutor and the course-research steps of the teams).
 
-- **In the app:** open **🗂️ RAG Docs** (available for every agent – it is the same corpus) and drop files on *Add course documents* (or click *Choose files*). PDF, Word, PowerPoint, text, Markdown and HTML up to 25 MB. Each file is stored in `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` and uploaded straight into the corpus – searchable after a few seconds.
-- **Via the bucket:** put files into `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` (e.g. `gcloud storage cp <file>.pdf gs://<bucket>/rag/`). The app adds every file the corpus does not have yet **when it starts** (`RAG_AUTO_SYNC`, default on) and whenever you click **↻ Sync from bucket**.
-- **Removing:** ✕ in the list removes the document from the corpus *and* from the bucket folder, so it does not come back.
+- **In the app:** **🗂️ RAG Docs** → drop PDF, Word, PowerPoint, text, Markdown or HTML (≤ 25 MB). The file goes to `gs://<bucket>/rag/` and straight into the corpus.
+- **Via the bucket:** copy files to `gs://<bucket>/rag/`; the app adds missing ones at start (`RAG_AUTO_SYNC`) and on **↻ Sync from bucket**. ✕ removes a document from corpus and bucket.
 
-**Cost:** the corpus lives in a *RagManagedDb* on the **Basic** tier – a small Spanner instance that is billed around the clock, even when nobody uses the app (about 2.5 CHF per day in `europe-west3`). Turn it off when you do not need RAG, and back on before the next session:
+**Cost:** the corpus lives in a *RagManagedDb* (Basic tier), billed around the clock – about **2.5 CHF per day** in `europe-west3`, even when idle. Switch it off when you don't need RAG:
 
 ```bash
 P=<project-id>; L=europe-west3; URL="https://$L-aiplatform.googleapis.com/v1beta1/projects/$P/locations/$L/ragEngineConfig"
-# off – free; deletes the RAG database and corpus (the files stay in gs://<bucket>/rag/)
+# off – deletes the RAG database and corpus (the files stay in gs://<bucket>/rag/)
 curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" \
      -d '{"ragManagedDbConfig": {"unprovisioned": {}}}' "$URL"
-# on again – then restart the app: it creates the corpus and adds the files from the bucket
+# on again – then restart the app: it recreates the corpus from the bucket
 curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" \
      -d '{"ragManagedDbConfig": {"basic": {}}}' "$URL"
 ```
 
-While it is off, the course document search does not work.
-
-The app uploads files directly into the corpus (`rag.upload_file`). *Import from another gs:// path* (under the upload area) uses a GCS import instead; that one needs the **Cloud Resource Manager API** (see 2.5), otherwise it reports a misleading *"Bucket … does not belong to project …"*.
-
 ### 6.4 Knowledge base (OKF)
 
-Besides RAG, the agents have a second, free knowledge source: a small **knowledge base in the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) (OKF v0.3)** in `app/knowledge/okf/`. The lecture's hands-on task is "Add RAG *or* OKF" (Day 1, lecture 4) – this app has both, so you can compare them.
+A second, free knowledge source: a small bundle in the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) (OKF v0.3) in `app/knowledge/okf/` – linked Markdown concepts with YAML frontmatter, sources and trust levels.
 
 | | RAG (6.3) | OKF |
 |---|---|---|
-| Content | the full course PDFs, split into chunks | 26 curated, linked concepts: the lecture's concepts, the workflow patterns, course organisation and exam, how this project runs |
-| Finding things | semantic search (embeddings, vector index) | the agent searches titles, tags and descriptions, opens a concept and follows its links – *progressive context loading* |
-| Where it lives | Vertex AI RAG Engine (~2.5 CHF/day) | Markdown files in the app and in the image – no cloud service, no cost, works offline and when RAG is switched off |
-| Provenance | the document name | `sources` with footnotes per claim, trust level (`generated` / `verified`), `stale_after` |
+| Content | the full course PDFs in chunks | curated, linked concepts (lecture concepts, workflow patterns, course, this project) |
+| Finding things | semantic search (embeddings) | search titles/tags, open a concept, follow its links (*progressive context loading*) |
+| Where | RAG Engine (~2.5 CHF/day) | Markdown files in the image – free, works offline |
+| Provenance | document name | `sources` with footnotes, trust level (`generated` / `verified`) |
 
-**The bundle:** one Markdown file per concept with YAML frontmatter (`type` required; `title`, `description`, `tags`, `sources`, `generated` …) and normal Markdown links between concepts (`/workflows/dynamic-workflow.md`). Directories: `concepts/`, `workflows/`, `course/`, `project/`; each has an `index.md`, the root `index.md` holds the bundle metadata (`okf_version: "0.3"`), `log.md` the change history. The concepts were written from the Day 1 slides, the course script and this README and are marked *unverified* – after you have checked one, add `verified: { by: "human:<you>", at: "<ISO time>" }` and it shows as *human-reviewed*.
+The agents use three function tools (`app/agent_repo/tools/okf_tools.py`): `okf_search`, `okf_read` (a concept with its links and backlinks) and `okf_browse` (a directory index). Welcome, Course Expert and Tutor check the knowledge base first and the course documents for details. **📖 Knowledge** in the sidebar lets you browse and read the concepts (`GET /api/v1/okf`).
 
-**Not in the public repository:** `concepts/`, `workflows/` and `course/` are written from the course material (slides, course script), so they are in `.gitignore` and stay local. `.gcloudignore` still uploads them to Cloud Build, so the deployed app has the whole bundle. A fresh clone only has `project/` (how this app works); the app runs with it, links to the missing concepts simply don't resolve. Add your own concepts to `concepts/` etc. to fill it.
+**Not in the public repository:** `concepts/`, `workflows/` and `course/` are written from the course material, so they are git-ignored. `.gcloudignore` still uploads them to Cloud Build, so the deployed app has the whole bundle. A fresh clone has only `project/` (how this app works); the app runs with it.
 
-**The tools** (`app/agent_repo/tools/okf_tools.py`, reading `app/context/okf/okf_handler.py`) – ADK has no OKF support, so these are plain function tools:
+**The knowledge base grows.** The Course Expert proposes a concept when it had to look something up in the course documents that the knowledge base lacked; the Researcher does so when you ask it to save a result. Both use `okf_propose` (`app/context/okf/okf_editor.py`):
 
-- `okf_search(query)` – titles, types and one-line descriptions of matching concepts (no full text yet),
-- `okf_read(concept)` – one concept: text, sources, trust level, `links_to` and `linked_from`,
-- `okf_browse(directory)` – the `index.md` of a directory with its concepts.
+- **🎛️ Settings › Knowledge base** – *Off*, *Ask me* (default: the run pauses for your approval) or *Auto*, max. concepts per request (`TEAM_OKF_MODE`, `TEAM_MAX_OKF`).
+- New concepts need sources and start as `unverified` with `generated.by: agent:<name>`. An update of an existing concept drops its `verified` entries. Every change is noted in `log.md`.
+- **📖 Knowledge** marks them 🆕 (added) or ✏️ (changed); **⚪ To review** lists the unchecked ones. **✓ Mark as checked** sets `human-reviewed`, **🗑 Remove** deletes an added concept, **↺ Revert** restores the original.
+- Storage: a *learned layer* on top of the bundle in the image, in `gs://<bucket>/okf/` (`OKF_LEARNED_STORE=gcs`, shared by local and Cloud Run, survives deploys) or `data/okf_learned/` (`local`). Never in git. Other instances pick up changes within `OKF_REFRESH_SECONDS`.
 
-**Who uses it:** 👋 Welcome, 📚 Course Expert (also the `course_expert` in Study Team, Orchestrator and Peer Team and the course researcher of Deep Research) and 🧑‍🏫 Tutor. They check the knowledge base first and the course documents for details; the chat shows each step (📖 *searches the knowledge base*, 📖 *reads project/costs*).
+**Adding knowledge by hand:** add a `.md` file with frontmatter, link it from related concepts and the directory's `index.md`, note it in `log.md`, restart the app. `OKF_PATH` points to another bundle.
 
-**📖 Knowledge (OKF)** in the sidebar lists the concepts by directory with a search; click one to read it with its trust level, tags, sources, footnotes and the concepts it links to and is linked from (links inside the text open the target concept). API: `GET /api/v1/okf` (all concepts and links), `GET /api/v1/okf/concept?id=concepts/rag`.
+### 6.5 Memory
 
-**Adding knowledge:** add a `.md` file with frontmatter to a directory of `app/knowledge/okf/`, link it from related concepts and from the directory's `index.md`, note it in `log.md` and restart the app (the bundle is read once). `OKF_PATH` points to another bundle. `.dockerignore` excludes `*.md` except `app/knowledge/**`.
+The agents remember facts about you across conversations (level, preferences, weak topics) in **Vertex AI Memory Bank**. There is **one shared memory** for all agents (scope `MEMORY_SCOPE`, `SharedMemoryBankService` in `app/context/memory/memory_bank_handler.py`):
 
-### 6.5 Memory: one shared memory of you
+- **Read:** the agents and teams you talk to, via `preload_memory` before each model call.
+- **Write:** the apps you talk to directly (`memory_write` in `agent_registry.py`); `MemoryWriterPlugin` sends each request to Memory Bank, which extracts facts in the background.
+- **Neither:** workflow steps and every agent that calls an external service (KARP, Summary Critic) – your memory never leaves the app.
 
-The agents remember facts about you across conversations – your level, preferences, weak topics, plans – in **Vertex AI Memory Bank** (the Agent Runtime `agentic-ai-engineering-memory`). There is **one shared memory** for all agents: what you tell the Researcher, the Course Expert also knows.
-
-| | Agents | How |
-|---|---|---|
-| **Read** | Welcome, Summarizer, Researcher, Course Expert, Tutor · Study Team coordinator + summarizer, researcher, course expert, tutor · Orchestrator (lead) · Peer Team entry + all peers except the fact checker · Deep Research synthesizer | `preload_memory` – before each model call, the memories that match your message are added to the request |
-| **Write** | the apps you talk to directly: the five single agents, Study Team, Orchestrator, Peer Team (`memory_write` in `agent_registry.py`) | `MemoryWriterPlugin` (`app/context/memory/memory_plugin.py`) sends the messages of each request to Memory Bank, which extracts the facts in the background – the answer is not delayed |
-| **Neither** | Report Writer, Report Graph, Summarize + Evaluate, Deep Research planner / researchers / gap check, workers and pipeline steps, 🌐 KARP Fact-Checker | workflow steps work on the task only; agents that call **external** services (KARP, Summary Critic) never see your memory. The Orchestrator reads it but is told never to pass personal facts to KARP |
-
-**How it is shared:** ADK files memories per app (`tutor_agent_app`, `study_team_app` …). `SharedMemoryBankService` (`app/context/memory/memory_bank_handler.py`) replaces that with one scope, `MEMORY_SCOPE` (default `agentic_ai_engineering`), for reading and writing. **🧠 Memory** in the sidebar (available for every agent) lists the facts. Each agent's introduction says how it uses memory.
-
-**Cost:** reading is a similarity search per model call (a few lines of extra context); writing is one Memory Bank extraction per request of the apps above.
+**🧠 Memory** in the sidebar lists the facts.
 
 ### 6.6 Run with Docker
 
-The app and its own A2A agent (the **Summary Critic**, see 9.7) run as two containers:
+The app and its own A2A agent (the Summary Critic, see 9.7) run as two containers:
 
 ```bash
 # 1. The Summary Critic (A2A service) on port 8001
@@ -465,188 +291,120 @@ docker run -d --name agentic-ai --network host --env-file .env \
   agentic-ai-engineering
 ```
 
-The app then runs on **http://localhost:8080**. The `data` volume keeps the SQLite sessions when the container is rebuilt; `data/` is in `.gitignore`.
-
-**Why `--network host`:** ADK's `RemoteA2aAgent` only accepts agent cards over **https** or plain http on **localhost** (a security rule). With host networking the app reaches the critic at `http://localhost:8001`. Without Docker (`uvicorn`), that works directly. On Cloud Run the critic runs as its own service `summary-critic` with an https URL, which `deploy/service.yaml` already sets as `SUMMARY_CRITIC_CARD_URL` (see [deploy/README.md](deploy/README.md), 1.3 step 5); on Hugging Face set `SUMMARY_CRITIC_CARD_URL` to the Space's URL.
+The app runs on **http://localhost:8080**; the `data` volume keeps the SQLite sessions. `--network host` is needed because ADK's `RemoteA2aAgent` only accepts agent cards over https or http on localhost.
 
 ### 6.7 Tracing (OpenTelemetry)
 
-ADK emits OpenTelemetry spans for every agent run, model call and tool call. `app/telemetry.py` exports them – together with the HTTP spans of FastAPI and outgoing calls – to **Google Cloud Trace** (OTLP to `telemetry.googleapis.com`).
+ADK emits OpenTelemetry spans for every agent run, model call and tool call; `app/telemetry.py` exports them with the HTTP spans to **Google Cloud Trace**. Always on in Cloud Run, locally with `OTEL_ENABLED=true`. Each chat request is one trace (`chat <agent>` → `invoke_agent` → `generate_content` / `execute_tool …`). View it in Cloud Console → **Trace explorer**. IAM setup: [deploy/README.md](deploy/README.md), 1.3 step 3.
 
-- **On:** always on Cloud Run; locally with `OTEL_ENABLED=true` in `.env` (needs `gcloud auth application-default login`). `OTEL_TRACES_SAMPLER_RATIO` (default `1.0`) sets the share of traced requests.
-- **One trace per chat request:** the root span `chat <agent>` (attributes `app.agent_id`, `app.adk_app`, `gen_ai.conversation.id` = session id), below it `invoke_agent`, `generate_content <model>` with token counts and `execute_tool <tool>` (e.g. `execute_tool okf_search`, `execute_tool search_course_documents`). An approval answer gets its own trace (`chat <agent> (approval)`). The WebSocket connection is a separate, short trace linked from each request.
-- **Where:** Cloud Console → **Trace → Trace explorer**; filter by span name or attribute. Log lines carry the trace id (*View trace* in Cloud Logging).
-- Cloud Run's front end marks most requests as *not sampled* – the app ignores that, otherwise nothing would be recorded in the cloud. Health checks and per-frame WebSocket spans are left out.
+### 6.8 Evaluate an agent (ADK eval, 🧪 Evals page)
 
-Setup of the API and IAM role: [deploy/README.md](deploy/README.md), section 1.3 step 3.
-
-### 6.8 Evaluate an agent (ADK eval)
-
-`evals/` holds an ADK evaluation for the **Course Expert**. `adk web` treats each folder in it as one agent:
+`evals/` holds an ADK evaluation of the **Course Expert**:
 
 | File | What it is |
 |---|---|
-| `evals/course_expert/agent.py` | `root_agent` = the real Course Expert from `app/agent_repo/course_expert_agent` (nothing is copied) |
+| `evals/course_expert/agent.py` | `root_agent` = the real Course Expert (nothing copied) |
 | `evals/course_expert/course_expert_project.evalset.json` | **Eval set** ([`EvalSet`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_set.py)) with one **eval case** ([`EvalCase`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_case.py)) |
-| `evals/course_expert/test_config.json` | Metrics and thresholds for `adk eval` on the command line |
+| `evals/course_expert/test_config.json` | metrics and thresholds for `adk eval` |
 
-**The eval case `rag_cost`:** the user asks *"How much does the RAG Engine of this project cost per day?"*. The answer is in the public part of the knowledge base (`project/costs`), so the case runs in every clone of the repo. The case stores:
-- **Expected tool call** (`intermediate_data.tool_uses`): `okf_read(concept="project/costs")`, so the agent must look the answer up in the knowledge base (OKF). Only this call is listed: the wording of the `okf_search` before it varies from run to run.
-- **Reference answer** (`final_response`): about 2.5 CHF per day, even when idle, why, and that it can be switched off, with a citation.
-- **Rubrics** for the LLM-judge metrics: the response states the amount, says it also costs when idle and cites its source (`FINAL_RESPONSE_QUALITY`); the agent reads `project/costs` and uses only the course tools (`TOOL_USE_QUALITY`).
+**The case `rag_cost`:** *"How much does the RAG Engine of this project cost per day?"* – answered in the public part of the knowledge base, so it runs in every clone. It stores the **expected tool call** `okf_read(concept="project/costs")`, a **reference answer** (about 2.5 CHF per day, also when idle, with citation) and **rubrics** for the LLM judge (amount, idle cost, cites source; reads `project/costs`, no web).
 
-**Run it in the web UI (`adk web`):**
+**🧪 Evals page (in the app, also on Cloud Run):** header → **🧪 Evals** (`/evals`).
+
+1. Pick the eval set – its cases show the question, expected tool calls, reference answer and rubrics.
+2. Tick the metrics and set thresholds: tool trajectory (`IN_ORDER`), tool parameters, response match (ROUGE-1), answer correct, answer rubrics and tool-use rubrics (LLM judge `EVAL_JUDGE_MODEL`). Runs per case 1–3.
+3. **▶ Run eval** – ADK's `LocalEvalService` lets the agent answer, then scores it (~50 s per run).
+
+**Result:** pass/fail, a bar per metric against its threshold, effort (duration, tokens, LLM and tool calls), expected vs. actual tool calls, answer vs. reference and the judge's rationale per rubric. **History:** one small chart per metric over all runs (threshold dashed, click a point to open that run) or a table. Runs are stored in `gs://<bucket>/evals/history/` (`EVAL_RESULTS_PREFIX`; locally `data/eval_history/` with `OKF_LEARNED_STORE=local`). Code: `app/evaluation/eval_runner.py`, `app/ui/evals.html`.
+
+**Latest result** (11 Dec 2026, case `rag_cost`, 1 run, judge `gemini-3.5-flash`) – **✓ passed**:
+
+<p align="center"><img src="docs/evals-result.png" width="720" alt="Eval result: all six metrics passed"></p>
+
+| Metric | Score | Threshold | Result |
+|---|---|---|---|
+| Tool trajectory (`IN_ORDER`) | 1.00 | 1.0 | ✓ passed |
+| Tool parameters | 1.00 | 1.0 | ✓ passed |
+| Response match (ROUGE-1) | 0.62 | 0.35 | ✓ passed |
+| Answer correct (LLM judge) | 1.00 | 0.8 | ✓ passed |
+| Answer rubrics (LLM judge) | 1.00 | 0.8 | ✓ passed |
+| Tool-use rubrics (LLM judge) | 1.00 | 0.8 | ✓ passed |
+
+The agent called `okf_search("RAG Engine cost")` → `okf_read("project/costs")` → `search_course_documents(...)` and answered "about 2.5 CHF per day, even when idle" with a citation – 7.7 s, 9,203 tokens, 4 LLM calls. The extra searches are allowed (`IN_ORDER`). The judge metrics can take a few minutes when the judge model is rate-limited (429 retries).
+
+**ADK web UI:**
 
 ```bash
-adk web evals          # http://localhost:8000 – needs the dev dependencies (uv sync)
+adk web evals          # http://localhost:8000
 ```
 
-1. Pick the agent **course_expert** at the top and open the **Evals** tab. Then open the eval set **course_expert_project**.
-2. Select the case `rag_cost` (or use **Run All**). The **Run evaluation** dialog opens.
-3. Select the metrics:
-   - Untick **Tool Trajectory**.
-   - Tick **Tool Parameter Match** (threshold 1.0).
-   - Set **Response Match** to about **0.35**.
-4. Click **Run**. The result shows PASS/FAIL per metric, the expected next to the actual tool calls, and the answer. The **history** icon lists earlier runs, and **Compare** puts two runs side by side.
+1. Pick **course_expert**, open the **Evals** tab and the eval set **course_expert_project**.
+2. Select `rag_cost` (or **Run All**).
+3. Metrics: untick **Tool Trajectory**, tick **Tool Parameter Match** (1.0), set **Response Match** to about **0.35**.
+4. **Run** – PASS/FAIL per metric, expected vs. actual tool calls and the answer; **history** and **Compare** show earlier runs.
 
-New cases can be recorded in the same tab. Chat with the agent, then use **From Current Session**. The current session becomes a case, with its tool calls and answer as the expected values; edit them with the ✏️ icon.
+New cases: chat with the agent, then **From Current Session**.
 
-**Why these metrics in the UI:** the run dialog sends only a threshold per metric, so:
-- **Tool Trajectory** compares *exactly* (name and arguments, nothing extra). Course Expert also searches the knowledge base and usually the course documents, with wording that changes from run to run, so this metric fails although the agent works correctly. **Tool Parameter Match** pairs the expected calls *in order* and allows extra calls.
-- **Response Match** is ROUGE-1 (word overlap with the reference). Free-text answers vary in length, so a threshold of 0.7 is too strict; real answers to this question scored 0.38–0.65.
-- The **LLM-judge metrics** (Final Response Match V2, Rubric Based …, Hallucinations) need a criterion with judge settings, which the dialog doesn't send. In ADK 2.15.1 they end as *not evaluated*. **Safety** and **Response Evaluation** use the Vertex evaluation service, which doesn't run in europe-west3.
+Why these settings: the dialog sends only a threshold. **Tool Trajectory** compares exactly, but the agent also searches with varying wording; **Tool Parameter Match** allows extra calls. **Response Match** is ROUGE-1 word overlap (real answers score 0.38–0.65). The LLM-judge metrics need judge settings the dialog doesn't send, and **Safety** / **Response Evaluation** don't run in europe-west3.
 
-**Run it on the command line (all metrics):** `test_config.json` sets the tool trajectory to `IN_ORDER` and lets `gemini-3.5-flash` judge the rubrics. ADK's default judge, `gemini-2.5-flash`, isn't available in europe-west3.
+**Command line (all metrics,** `IN_ORDER` trajectory, rubrics judged by `gemini-3.5-flash` – the default judge isn't available in europe-west3**):**
 
 ```bash
 adk eval evals/course_expert evals/course_expert/course_expert_project.evalset.json \
   --config_file_path evals/course_expert/test_config.json --print_detailed_results
 ```
 
-Both ways run the agent for real (Gemini, OKF, RAG) and write the results to `evals/course_expert/.adk/eval_history/` (ignored by git). `evals/` is not part of the Cloud Run image: evaluation is a development step.
+`adk web` and `adk eval` write their results to `evals/course_expert/.adk/eval_history/` (git-ignored). The eval set turns off knowledge-base writes (`team_okf_mode: off` in `session_input`), so an eval never changes the knowledge base.
 
-## 7. Working with Claude Code
+## 7. Deploy to Cloud Run
 
-### 7.1 Chat with Claude Code
+Cloud Build builds the image and deploys the app and the Summary Critic as two Cloud Run services in `europe-west3`:
 
-You work with Claude Code through its chat panel:
+```bash
+gcloud builds submit --region=europe-west3 --config deploy/cloudbuild.yaml --project <PROJECT_ID> .
+```
 
-1. Open the panel (Spark icon or **✻ Claude Code** in the status bar) and type your request in the prompt box at the bottom, e.g. *"Explain how the greeting agent is wired into the FastAPI app"*
-2. Press `Enter` to send and `Shift+Enter` for a new line
-3. Claude answers in the chat. When it wants to edit a file or run a command, it shows the change in the chat and asks for your approval, depending on the permission mode.
-
-Useful chat features:
-
-- **Context:** Claude automatically sees the open file and any code you have selected in the editor. You can paste images from the clipboard into the prompt box and drag in files while holding `Shift`.
-- **Several chats:** each conversation keeps its own history. Use **Open in New Tab** from the Command Palette to work on several tasks in parallel.
-- **Session history:** click the **Session history** button at the top of the panel to search, resume, rename or archive earlier chats
-- **Slash commands:** type `/` in the prompt box for the command menu, e.g. `/model` to switch the model, `/plan` to plan before editing, `/compact` to free up context in long chats, and `/usage` to check how much of your Pro limit you have used
-
-### 7.2 Using Claude Code in this project
-
-- **Reference files** with `@`, e.g. `@app/agent_repo/greeting_agent/agent.py` or `@app/` for a folder. Press `Alt+K` (macOS: `Option+K`) to insert the current selection with line numbers.
-- **Permission modes** (bottom of the prompt box): **Manual** asks before every edit and command. This is a good starting point because you review each change as a side-by-side diff. **Plan** proposes a plan first and waits for your approval.
-- **Shortcuts:** `Ctrl+Esc` (macOS: `Cmd+Esc`) toggles focus between the editor and Claude. `Ctrl+Shift+Esc` (macOS: `Cmd+Shift+Esc`) opens Claude in a new tab.
-- **Troubleshooting:** run **Claude Code: Show Logs** from the Command Palette.
-
-> **Note:** The extension doesn't add the `claude` command to your terminal. To use Claude Code in the integrated terminal as well, install the [standalone CLI](https://code.claude.com/docs/en/setup).
+One-time setup (APIs, service account, IAM roles, public access), environment variables and costs: [deploy/README.md](deploy/README.md).
 
 ## 8. MCP Server
 
-The app also runs an [MCP](https://modelcontextprotocol.io) server at `/mcp`, on the same port as the chat. Other AI clients (Claude Code, Cursor, other ADK agents, ...) can use it to call the app's agents as tools.
+The app runs an [MCP](https://modelcontextprotocol.io) server at `/mcp` on the same port, so other AI clients and agents can call its agents as tools:
 
 | Tool | What it does |
 |---|---|
-| `list_agents` | Lists the agents and what they can do |
-| `ask_agent` | Sends a message to any agent; pass the returned `conversation_id` to continue the conversation |
-| `summarize_text` | Summarizes a text with the summarizer agent (optional `instructions`, e.g. "3 bullet points") |
-| `summarize_file` | Summarizes a base64-encoded file (PDF, Word, text, Markdown, images; max 10 MB) |
-| `list_artifacts` | Lists the files saved in a conversation |
-| `get_artifact` | Returns one of those files (text or base64) |
+| `list_agents` | lists the agents |
+| `ask_agent` | sends a message to an agent; pass `conversation_id` to continue |
+| `summarize_text` / `summarize_file` | summarizes a text or a base64 file (≤ 10 MB) |
+| `list_artifacts` / `get_artifact` | lists / returns the files of a conversation |
 
-MCP conversations are separate from the browser chat (own user scope `MCP_USER_ID`).
-
-**Connect Claude Code** (app running locally on port 8000):
-
-```bash
-claude mcp add --transport http agentic-ai http://localhost:8000/mcp
-```
-
-**Security:** set `MCP_API_KEY` in `.env` to require a key (`Authorization: Bearer <key>` or `X-API-Key: <key>`). Without a key the endpoint is only reachable via `localhost`; on Cloud Run it is disabled unless a key is set (see [deploy/README.md](deploy/README.md)). With a key:
-
-```bash
-claude mcp add --transport http agentic-ai https://<your-service-url>/mcp \
-  --header "Authorization: Bearer <MCP_API_KEY>"
-```
-
-To try the tools interactively, run `npx @modelcontextprotocol/inspector` and connect to `http://localhost:8000/mcp` (transport: Streamable HTTP).
+Connect any MCP client with transport **Streamable HTTP** to `http://localhost:8000/mcp` (try it with `npx @modelcontextprotocol/inspector`). Set `MCP_API_KEY` to require `Authorization: Bearer <key>`; without a key the endpoint is reachable only via localhost, and on Cloud Run it is disabled. Over MCP nobody can approve, so *Ask me* counts as *Off*.
 
 ## 9. Agents and Agent Teams
 
-Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) and an **external agent reached over A2A** (🌐 KARP Fact-Checker, see 9.5), the app contains several multi-agent systems. Each one shows a different level of how dynamic the collaboration is:
+Each team shows a different level of how dynamic the collaboration is:
 
 | Level | Agent | Pattern (ADK) | Who decides what happens? |
 |---|---|---|---|
-| 1 | 📄 **Report Writer** | Template workflow agents: `SequentialAgent` → `ParallelAgent` (web + course research) → `LoopAgent` (writer ⇄ critic) → PDF | The code: always the same steps |
-| 1 | 🕸️ **Report Graph** | Graph-based `Workflow`: nodes + edges, `JoinNode`, conditional route `revise` / `approved` (cycle) → PDF | The graph: predefined paths, the route picks one |
-| 1 | 🧪 **Summarize + Evaluate** | `SequentialAgent`: Summarizer → evaluator that calls the **own A2A agent** Summary Critic | The code; the evaluation runs outside the app |
-| 3 | 🧬 **Deep Research** | Dynamic workflow: orchestrator node with `ctx.run_node()` – plan, parallel fan-out, gap-check loop, synthesis | The code at runtime: loops, branches and parallelism in Python |
-| 2 | 🎓 **Study Team** | Coordinator `LlmAgent` with `sub_agents` (transfer) | The model picks *which* expert answers |
-| 3 | 🧠 **Orchestrator** | Workers as `AgentTool`s, `record_plan`, parallel calls | The model plans the steps, delegates, checks and re-plans |
-| 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | The model *creates* new specialists |
-| 5 | 🤝 **Peer Team** | Peers transfer to each other, shared board in session state | The peers decide among themselves – no boss |
+| 1 | 📄 **Report Writer** | `SequentialAgent` → `ParallelAgent` → `LoopAgent` (writer ⇄ critic) → PDF | the code: always the same steps |
+| 1 | 🕸️ **Report Graph** | graph `Workflow`: nodes, edges, `JoinNode`, route `revise` / `approved` | the graph: predefined paths, the route picks one |
+| 1 | 🧪 **Summarize + Evaluate** | `SequentialAgent`: Summarizer → evaluator calling our **own A2A agent** | the code; the evaluation runs outside the app |
+| 2 | 🎓 **Study Team** | coordinator `LlmAgent` with `sub_agents` (transfer) | the model picks *which* expert answers |
+| 3 | 🧬 **Deep Research** | dynamic workflow: `ctx.run_node()` – plan, parallel fan-out, gap loop | Python at runtime |
+| 3 | 🧠 **Orchestrator** | workers as `AgentTool`s, `record_plan`, parallel calls | the model plans, delegates, checks, re-plans |
+| 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | the model *creates* specialists |
+| 5 | 🤝 **Peer Team** | peers transfer to each other, shared board in state | the peers – no boss |
 
-The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🗂️ RAG Docs** (the shared course documents), **📖 Knowledge (OKF)** (the knowledge base, see 6.4), **🧠 Memory** (what the agents remember about you – shared) and **🎛️ Settings** (the controls of the selected team or agent).
+**Team at work panel:** while a request runs it draws the team as a live graph – hubs for teams with a lead, a circle around the shared board for the Peer Team, the real graph from START for workflows. Nodes light up when their agent starts (`ProgressPlugin`, `before_agent_callback`), pulse while working, turn amber while waiting for you; every handoff, call and result is a numbered arrow. Below: activity log, members, your decisions, the plan (Level 3) or the board (Level 5), and counters. Members and edges come from the agent tree (`app/agent_repo/team_structure.py`), live states from `app/handlers/event_presenter.py`.
 
-| Agent | Sidebar | Team at work panel | 🎛️ Settings |
-|---|---|---|---|
-| Welcome, Summarizer, Researcher, Course Expert, Tutor | 🤖 Agents · Assistants | – | – |
-| 🌐 KARP Fact-Checker | 🤖 Agents · External agents | `fact_checker_agent` (lead) + 🌐 KARP (`A2A remote`) | External agents |
-| 📄 Report Writer | 👥 Teams · L1 | its graph from START: the two research steps in a *parallel* box, writer → critic in a *loop* box with the `repeat (max. 3)` back edge, then the publisher | – |
-| 🕸️ Report Graph | 👥 Teams · L1 | the real graph: START, agent ○ / function □ / JoinNode ◇ nodes, edges with routes, the `revise` cycle | – |
-| 🧪 Summarize + Evaluate | 👥 Teams · L1 | START → Summarizer → Summary Evaluator, and 🧪 Summary Critic (`A2A remote`) below, outside the app | External agents |
-| 🧬 Deep Research | 👥 Teams · L3 | orchestrator node → its `ctx.run_node` children (dashed): planner, researcher, course_researcher, gap_checker, synthesizer | – |
-| 🎓 Study Team | 👥 Teams · L2 | coordinator + 6 sub-agents (incl. `fact_checker`) + 🌐 KARP | External agents |
-| 🧠 Orchestrator | 👥 Teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
-| 🤝 Peer Team | 👥 Teams · L5 | entry outside + 6 peers around the shared board, every pair linked (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
+**🗺 Topology** shows the complete ADK agent tree (`GET /api/v1/topology`): types, models, tools, guards (callbacks) and which agents each may transfer to.
 
-**Seeing what the team does:** the chat shows each step (handoffs, plan, worker calls, new specialists, external calls) as a small status line. When a team (or the KARP Fact-Checker) is selected, the **Team at work** panel on the right shows it live as a **topology graph**. Drag the panel's left edge to make it wider or narrower – the graph grows with it, the width is remembered, and a double-click on the edge resets it:
+**🎛️ Settings** controls levels 3–5 and external calls: max. worker calls (L3), new specialists *Off / Ask me / Auto* with limit and allowed tools (L4), peer handoffs (L5), external A2A calls (default *Ask me*). Settings are stored in the browser and sent with each message; defaults come from `TEAM_*` in `.env`. Code: `app/agent_repo/team_controls.py`.
 
-- **Layout:** teams with a lead (Study Team, Orchestrator, KARP Fact-Checker) are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring. The **Peer Team** has no boss, so it is drawn differently: the peers sit in a circle around the 📋 shared board (with its number of notes), a thin line joins every two peers that may hand over to each other (both ways, taken from their `transfers_to`), and the entry agent stays outside with one arrow into the circle – it only picks who starts, nobody hands back to it. **Workflows** (Report Writer, Report Graph, Summarize + Evaluate, Deep Research) are drawn as their real graph from **START**, top-down: for graph-based workflows the edges come from the `Workflow`, for `SequentialAgent` / `ParallelAgent` / `LoopAgent` pipelines from their structure (order, parallel branches, the loop's back edge). Parallel and loop steps sit in dashed boxes, back edges of loops and routes are amber arcs with their label (`repeat (max. 3)`, `revise`).
-- **Live states:** a node lights up the moment its agent **starts** – reported by `ProgressPlugin` (`app/handlers/progress_plugin.py`, ADK `before_agent_callback`), merged into the live stream. Without it, an agent that only uses Gemini's built-in `google_search` (e.g. the Report Writer's web research) would look idle until its answer, because that search runs inside the model call and produces no event; now both research steps of the Report Writer show as working from the first second, and the chat shows *🔎 … searches the web (Google Search)*. A node pulses green while it works, amber while it waits for your approval, gets a ✓ when done and turns red when blocked; idle nodes are faded. Hover a node for its role and what it is doing, click 🌐 KARP for its agent card.
-- **What happened:** every handoff (green), call / run of a worker or child node (violet), new specialist (orange), external A2A call (blue) and graph edge (teal) of the current request is drawn as a numbered arrow; the newest one is animated. When a **called** agent finishes – an AgentTool worker, a `ctx.run_node` child, an external A2A agent or a specialist – a dashed grey arrow **↩ result back** goes to its caller (red dotted if it was blocked). A **handoff** has no automatic way back, because control moves to the other agent; you only see an arrow back when that agent hands over again. Repeated arrows between the same two agents are drawn once with a counter (e.g. `5×`); a legend under the graph explains the arrow types. A specialist created at runtime appears as a new ✨ node and goes away when you send the next request.
-- **🕘 Activity:** under the graph, everything the agents did in this conversation – newest on top, grouped by request (*Request 1 · “…”*, …), with time, agent and what it did (took over, delegated, asked KARP, posted to the board, finished, needs you, your decision). Past requests stay in the list and it is rebuilt when you reopen the tab; the agent that is working right now is highlighted.
-- **Members:** small chips with their state (the static structure is in 🗺 Topology).
-- **✋ Your decisions:** every approval card of the request with your answer – ⏳ waiting, ✅ approved, ⛔ rejected or ⏭ not answered; the waiting member shows *needs you* and then *approved by you* or *rejected by you*.
-- **Level 3:** the orchestrator's plan; the step that is running is highlighted and finished steps get a ✓. **Level 5:** the shared board with the notes the peers posted.
-- **Counters** at the top: handoffs, worker calls, new specialists and external calls in this request.
-
-The members come from the agent tree itself (`app/agent_repo/team_structure.py`, sent as `members` by `/api/v1/agents`), so the panel stays correct when a team changes. The live states are `team` / `plan` / `board` messages from `app/handlers/event_presenter.py`. Workers called as `AgentTool` run inside a tool call, so the panel shows when they start and finish, but not their inner steps. The panel is hidden on narrow screens (below 820 px).
-
-**🗺 Topology – the real agent tree:** the **🗺 Topology** button in the header shows the complete ADK agent tree of the selected agent or team, read from the live agent objects (`GET /api/v1/topology?agent_id=…`, built by `topology()` in `app/agent_repo/team_structure.py`), so it always matches the code:
-
-- every agent with its **type** (`LlmAgent`, `SequentialAgent`, `ParallelAgent`, `LoopAgent`, `RemoteA2aAgent`, custom agents), **model**, `output_key` and max. rounds,
-- the **edges**: ↪ sub-agents (`transfer_to_agent`), → / ⇉ / 🔁 workflow steps (in order, at the same time, repeated), 🛠 AgentTools (result returns to the caller), 🌐 external A2A agent,
-- per agent its **🔧 tools**, its **🛡 guards** (callbacks such as `gate_peer_handoff`, `limit_worker_calls`, `reset_board_on_new_request`) and **⇄ transfers to** – the agents it may hand the conversation to (e.g. Study Team members only back to the coordinator, Peer Team peers to each other but not back to the entry agent).
-
-**Controlling levels 3–5 and external agents:** select a team in 👥 Teams (or the KARP Fact-Checker in 🤖 Agents) and open **🎛️ Settings** in the sidebar. It always lists every control; each box says which agents use it, and the boxes of the selected agent come first and are highlighted (the others are dimmed but can still be changed):
-
-- **Level 3:** maximum number of worker calls per request.
-- **Level 4 – new specialists:** `Off` / `Ask me` / `Auto`, max. specialists per request, and which tools a specialist may get.
-- **Level 5 – peer handoffs:** `Off` / `Ask me` / `Auto` and max. handoffs per request.
-- **🌐 External agents (A2A):** `Off` / `Ask me` (default) / `Auto` and max. external calls per request – every call sends text to another organisation.
-
-With `Ask me`, the team stops and shows an approval card (**Approve** / **Reject**) in the chat. The settings are stored in your browser and sent with each message; the defaults come from the `TEAM_*` variables in `.env`. Over MCP nobody can approve, so `Ask me` is treated as `Off` there.
-
-The code lives in `app/agent_repo/` (one package per agent) and `app/agent_repo/team_controls.py` (all limits and approvals).
-
-### 9.1 How the Report Writer works (Level 1 – fixed workflow)
+### 9.1 Report Writer (Level 1 – fixed workflow)
 
 <img src="docs/teams/report-writer.svg" width="420" height="270" alt="Report Writer diagram">
 
 <sub>Fixed pipeline: web and course research run in parallel, writer and critic loop up to three times, then the publisher (plain code) saves the PDF.</sub>
-
-The Report Writer is a pipeline: the **code** decides the order of the steps, and the model only fills in the content. It runs the same steps every time:
 
 ```text
 SequentialAgent "report_writer"
@@ -655,26 +413,15 @@ SequentialAgent "report_writer"
  └─ 3. PdfPublisherAgent                    saves the draft as a PDF (no LLM)
 ```
 
-**What happens during a request:**
+A `before_agent_callback` clears the previous report. Both researchers store their results via `output_key`; the writer reads them through `{research_web?}` / `{research_docs?}` and writes `draft`; the critic either lists improvements or calls `exit_loop`. `PdfPublisherAgent` is a plain `BaseAgent` that saves the PDF as an artifact.
 
-1. **Reset:** a `before_agent_callback` clears the results of the previous report (`research_web`, `research_docs`, `draft`, `review`), so a new topic does not "revise" an old draft.
-2. **Research in parallel:** the researcher (Google Search) and the course expert (RAG) run *at the same time*. Each stores its result in session state via `output_key`.
-3. **Write ⇄ review loop:** the writer reads both results through the `{research_web?}` / `{research_docs?}` placeholders in its prompt and writes `draft`. The critic reads `{draft?}` and either lists improvements (→ next round, the writer revises) or calls `exit_loop` and replies "APPROVED". After at most 3 rounds the loop ends anyway.
-4. **PDF:** `PdfPublisherAgent` is a plain `BaseAgent` without a model. It turns the Markdown draft into a PDF artifact (Artifacts panel) and shows the report in the chat.
+**Key idea:** the agents never talk to each other – they exchange data only through **session state**. *Try:* "Retrieval-Augmented Generation". Code: `app/agent_repo/report_agent/`.
 
-**Key idea:** the agents never talk to each other. They only exchange data through **session state** (`output_key` → `{placeholder}`). There is nothing to control in 🎛️ Settings, because nothing is decided at runtime except when the critic is satisfied.
-
-**Try it:** select 📄 **Report Writer** and send a topic, e.g. *"Retrieval-Augmented Generation"*.
-
-The code: `app/agent_repo/report_agent/` (`create_report_pipeline`, `PdfPublisherAgent`, the writer and critic factories) and `app/agent_repo/tools/report_pdf.py`.
-
-### 9.2 How the Study Team works (Level 2 – dynamic routing)
+### 9.2 Study Team (Level 2 – dynamic routing)
 
 <img src="docs/teams/study-team.svg" width="420" height="270" alt="Study Team diagram">
 
 <sub>A coordinator transfers your request to one member, who hands back when done. The fact checker can also ask KARP, another company's agent, over A2A.</sub>
-
-The Study Team is a **coordinator with members** (hub and spoke). The model decides *which* expert answers, but each expert works alone.
 
 ```text
                     study_team (coordinator)
@@ -683,26 +430,15 @@ summarizer researcher course_expert tutor fact_checker report_writer (the Level 
                                             └─ ask_karp → 🌐 KARP (external, A2A)
 ```
 
-**What happens during a request:**
+The coordinator answers greetings itself and calls `transfer_to_agent` for everything else; the member then answers you directly and keeps the conversation. Outside its expertise it transfers back to the coordinator – members cannot transfer to each other (`disallow_transfer_to_peers=True`).
 
-1. **The coordinator reads the request.** It answers greetings and "what can you do?" itself. If the request is unclear, it asks one short question.
-2. **Routing:** for everything else it calls `transfer_to_agent` with the best member. ADK then hands the whole conversation to that member, and the member answers the user directly.
-3. **The member stays in charge:** the next message goes to the same member, so you can keep talking to the tutor or the summarizer.
-4. **Back to the hub:** if you ask something outside its expertise, the member transfers back to `study_team`, which routes again. Members **cannot** transfer to each other (`disallow_transfer_to_peers=True`) – that is the difference to the Peer Team.
+**Key idea:** the model picks the path, but only one agent works on a request. *Try:* "Quiz me on agents". Code: `app/agent_repo/study_team/`.
 
-**Key idea:** routing with `sub_agents` and `transfer_to_agent`. The model picks the path, but only one agent works on a request. A whole workflow (the Report Writer) can be a member too.
-
-**Try it:** select 🎓 **Study Team** and try *"Summarize the uploaded PDF"*, then *"Quiz me on agents"*, then *"What is new in Gemini this month?"*. The chat shows a status line for each handoff.
-
-The code: `app/agent_repo/study_team/`.
-
-### 9.3 How the Orchestrator works (Level 3 – dynamic planning, Level 4 – dynamic team building)
+### 9.3 Orchestrator (Level 3 – dynamic planning, Level 4 – dynamic team building)
 
 <img src="docs/teams/orchestrator.svg" width="420" height="270" alt="Orchestrator diagram">
 
 <sub>Plans, calls workers like functions and collects their results. It adds a new specialist when none fits and can ask KARP over A2A.</sub>
-
-The Orchestrator is a **manager that keeps control**. Workers are not sub-agents it hands over to, but **tools** it calls (`AgentTool`). It gets each result back, so it can check it and plan again.
 
 ```text
 orchestrator
@@ -712,71 +448,21 @@ orchestrator
  └─ ask_karp                          asks 🌐 KARP, an external agent (A2A, see 9.5)
 ```
 
-**What happens during a request (Level 3):**
+**Level 3:** it records a plan of 2–6 steps, calls workers as tools with self-contained tasks (several calls in one turn run in parallel), checks the results, re-plans and answers. `limit_worker_calls` (`before_tool_callback`) stops further calls after the limit (default 8).
 
-1. **Plan:** the orchestrator calls `record_plan` with 2–6 steps, each naming a worker. The chat shows the plan.
-2. **Delegate:** it calls workers as tools, each with a complete, self-contained task (workers do not see the conversation). Several calls in the same turn **run in parallel**.
-3. **Check:** it reads the results. If something is missing or contradictory, it updates the plan and delegates again.
-4. **Answer:** it combines the results into one answer, with sources.
+**Level 4:** if no worker fits (e.g. a devil's advocate), `spawn_specialist(role, instruction, task, tools)` builds a new `LlmAgent` – only with the tools allowed in 🎛️ Settings, after `check_spawn_allowed` (*Ask me* shows an approval card; *Off*, *Reject* or the limit block it) – and runs it once as an `AgentTool`.
 
-**Guardrail:** every worker call passes `limit_worker_calls` (a `before_tool_callback`). After **max. worker calls per request** (default 8, range 1–20) further calls return `limit_reached` and the orchestrator must answer with what it has.
+**Key idea:** the model designs the path (L3) and even the team (L4), while you keep limits and approvals. *Try:* "Create 5 exam questions on RAG with a grading scheme". Code: `app/agent_repo/orchestrator_agent/`.
 
-**What happens when it creates a new specialist (Level 4):**
-
-If no worker fits a step (e.g. a devil's advocate, an exam question generator, a Socratic tutor), the orchestrator calls
-`spawn_specialist(role, instruction, task, tools)`:
-
-1. **Tools are filtered:** the specialist only gets tools that are ticked in 🎛️ Settings (`web_search`, `course_docs`, `files`). Others are dropped and reported as `denied_tools`.
-2. **The policy check** (`check_spawn_allowed`) applies the Team settings:
-
-   | Setting | What happens |
-   |---|---|
-   | **Ask me** (default) | The run pauses with an approval card: *"Create a new specialist '…' (tools: …)?"* |
-   | **Auto** | The specialist is created right away. |
-   | **Off** or **Reject** | Blocked (`disabled` / `rejected_by_user`); the orchestrator re-plans with the existing workers. |
-   | **Limit reached** | Blocked (`limit_reached`). Default max. 2 specialists per request (0–5). |
-
-3. **Build and run:** a new `LlmAgent` is created with the generated instruction and the allowed tools, and runs once through `AgentTool` inside the same session (so it can see uploaded files). Its result goes back to the orchestrator like any worker result. Spawning also counts as a worker call.
-
-**Key idea:** the model does not just choose a path (Level 2) – it designs the path (Level 3) and even the team (Level 4), while the user keeps limits and approvals.
-
-**Try it:** select 🧠 **Orchestrator** and ask *"Compare what the course documents and the web say about multi-agent systems, then let the critic check it"* (Level 3, parallel calls). For Level 4, ask for a role the team does not have, e.g. *"Create 5 exam questions on RAG with a grading scheme"* or *"Play devil's advocate against multi-agent systems"*.
-
-The code: `app/agent_repo/orchestrator_agent/` (`record_plan`, `spawn_specialist`) and `make_worker_call_limiter` / `check_spawn_allowed` in `app/agent_repo/team_controls.py`.
-
-### 9.4 How the Peer Team works (Level 5 – self-organizing team)
+### 9.4 Peer Team (Level 5 – self-organizing team)
 
 <img src="docs/teams/peer-team.svg" width="420" height="270" alt="Peer Team diagram">
 
 <sub>No coordinator: an entry agent picks who starts, then any peer can hand over to any other. They share a board; the fact checker can ask KARP over A2A.</sub>
 
-The Peer Team has no boss. Six equal peers – `researcher`, `course_expert`, `summarizer`, `writer`, `critic` and `fact_checker` (asks 🌐 KARP over A2A, see 9.5) – decide among themselves who continues, and they share their work on a **board** in the session state.
+Six equal peers (`researcher`, `course_expert`, `summarizer`, `writer`, `critic`, `fact_checker`) may hand over to each other but not back to the entry agent. The entry agent only picks who starts. Each peer follows the same protocol: `read_board` → do its part → `post_note` with its complete result → hand over or write the final answer.
 
-**Who can talk to whom:** every peer may hand over to each of the five others (`disallow_transfer_to_peers=False`), but not back to the entry agent (`disallow_transfer_to_parent=True`) – 15 possible pairs, each usable in both directions. "Talking" means two things: a **handoff** (`transfer_to_agent` – the conversation moves to the other peer; only one peer works at a time, there is no direct chat between two peers) and **notes on the shared board**, which every peer reads before it starts. Which of the possible handoffs actually happen is decided by the peers at runtime; the Team at work panel numbers them on top of the peer circle.
-
-**What happens during a request:**
-
-1. **New request:** a new text message clears the board (`reset_board_on_new_request`).
-2. **Entry agent:** `peer_team` does no work itself. It only hands the request to the peer best suited to start (for a plain greeting it introduces the team itself).
-3. **The peer works.** Every peer follows the same protocol (`PEER_PROTOCOL` in `peer_team/prompt.py`):
-   1. `read_board` – read the complete results of the other peers.
-   2. Do only its own part.
-   3. `post_note` – post its *complete* result (the full draft, all findings with sources, the full review). The board is the only way the others see it.
-   4. Either hand over to the best next peer with `transfer_to_agent`, or write the final answer for the user.
-4. **The handoff gate:** every `transfer_to_agent` call first goes through `gate_peer_handoff` (a `before_tool_callback` on every peer in `team_controls.py`). It applies the settings from **🎛️ Settings**:
-
-   | Setting | What happens |
-   |---|---|
-   | **Auto** (default) | The handoff goes through, and the handoff counter goes up by one. |
-   | **Ask me** | The run pauses and the chat shows an approval card. After **Approve**, the run resumes. The board is kept, because the resumed message is a confirmation, not new text. |
-   | **Off** or **Reject** | The handoff is blocked (`handoffs_disabled` / `handoff_rejected_by_user`), and the current peer must write the final answer itself. |
-   | **Limit reached** | The handoff is blocked the same way (`handoff_limit_reached`). By default each request allows 6 handoffs (`TEAM_MAX_HANDOFFS`, 0–15). |
-
-5. **Next peer or final answer:** the next peer starts again at step 3, until one peer decides that the request is answered.
-
-**Why it always ends:** a blocked handoff always comes with the message "do not hand over again, finish the task yourself", so the team cannot loop forever. Peers also cannot hand back to the entry agent (`disallow_transfer_to_parent=True`), and the prompt tells them to avoid ping-pong.
-
-**Example** ("Write 3 sentences on what an AI agent is, then let the critic review it", in **Ask me** mode):
+Every `transfer_to_agent` passes `gate_peer_handoff`: *Auto* (default) lets it through, *Ask me* pauses for approval, *Off*, *Reject* or the limit (default 6) block it – and a blocked peer must finish the task itself, so the team always ends.
 
 ```text
 ↪ Peer Team hands over to Writer
@@ -786,48 +472,23 @@ The Peer Team has no boss. Six equal peers – `researcher`, `course_expert`, `s
 🧐 Critic writes the final answer: the draft plus its review
 ```
 
-The code: `app/agent_repo/peer_team/` (the team and its prompts), `app/agent_repo/tools/blackboard.py` (`post_note`, `read_board`, board reset) and `gate_peer_handoff` in `app/agent_repo/team_controls.py`.
+Code: `app/agent_repo/peer_team/`, `app/agent_repo/tools/blackboard.py`.
 
 ### 9.5 External agent via A2A: KARP Fact-Checker
 
-**A2A (Agent2Agent)** is an open protocol for agents of *different organisations* to work together. An agent publishes an **agent card** (`/.well-known/agent-card.json`: name, provider, endpoint, skills, input/output formats, authentication); a client reads the card and sends A2A messages to the endpoint. The client never sees the remote agent's prompts, models or code.
+**A2A (Agent2Agent)** lets agents of different organisations work together: an agent publishes an **agent card** (`/.well-known/agent-card.json`: endpoint, skills, auth), a client sends A2A messages to it and never sees its prompts or code.
 
-This app uses a real public A2A agent: **KARP Research by SoulDriver** (Australia), listed in the public [A2A Registry](https://a2aregistry.org). KARP lets **GPT, Gemini, Grok and Claude** each search the web and judge – an independent second opinion for teams that otherwise run only on Gemini.
+The app uses a real public A2A agent, **KARP Research by SoulDriver** ([A2A Registry](https://a2aregistry.org)): four models from different vendors search the web and judge a claim – a second opinion for teams that otherwise run only on Gemini. Skills: `fact_check` (5 a day free), `research_cards`, `research_coverage`.
 
-| KARP skill | What it does | Free beta |
-|---|---|---|
-| `fact_check` | Verdict on one claim (confirmed / disputed / unverifiable / contested), agreement (e.g. 4/4), confidence, each model's reasoning and sources. 10–45 s | 5 a day |
-| `research_cards` | Multi-model research cards on a question | 25 a day |
-| `research_coverage` | Does KARP's library cover a question? | unlimited |
+It is used by the 🌐 **KARP Fact-Checker** agent, the `fact_checker` of Study Team and Peer Team, and the Orchestrator's `ask_karp`. Each call passes `check_external_allowed` (default *Ask me*, because the text leaves the app), then ADK's `RemoteA2aAgent` sends `message/send` with the skill in the metadata; the structured result is turned into short text. Click 🌐 KARP in the panel for its live agent card.
 
-**Where it is used:**
+Config: `TEAM_EXTERNAL_MODE`, `TEAM_MAX_EXTERNAL`, `KARP_AGENT_CARD_URL`, `A2A_TIMEOUT`. Code: `app/agent_repo/external/karp.py`.
 
-- 🌐 **KARP Fact-Checker** in the sidebar (🤖 Agents → External agents · A2A): a local Gemini agent (`fact_checker_agent`) that phrases the claim, asks KARP and explains the result.
-- **Study Team** and **Peer Team:** a `fact_checker` member / peer.
-- **Orchestrator:** the tool `ask_karp` directly, e.g. *"Write three sentences on RAG and have the key fact checked externally."*
-
-**What happens during a call:**
-
-1. An agent calls `ask_karp(request, skill)`.
-2. **Policy check** (`check_external_allowed`): with **Ask me** (default) the run pauses with *"Send to the external agent KARP (SoulDriver) (fact_check): “…”? This leaves the app."* – **Off** blocks it (`external_disabled`), the per-request limit (default 2) returns `limit_reached`.
-3. **A2A call:** ADK's `RemoteA2aAgent` reads the agent card, sends a JSON-RPC `message/send` with the skill in the request metadata (`{"skill": "fact_check"}`) and waits for the A2A task.
-4. KARP's structured result (an A2A data part) is turned into short text (verdict, agreement, one line per model, sources); the agent answers with it. If KARP does not answer, the tool returns `unreachable` and the agent continues without it.
-
-**Seeing it:** the chat shows *🌐 … asks the external agent KARP Research via A2A*; the Team at work panel has a 🌐 **KARP Research** card (`A2A remote`) in the box *Outside this app · via A2A*. Click it – or *Show KARP's agent card* in 🎛️ Settings – to see the **live agent card** (endpoint, protocol version, skills, authentication). `GET /api/v1/external-agents` returns it as JSON.
-
-**Things to know:** the request text leaves the app (to SoulDriver and from there to OpenAI, xAI, Anthropic and Google) – that is why `Ask me` is the default. The free quota counts per client address and resets at 00:00 UTC. KARP is a third-party beta service and may change or be offline. Over MCP nobody can approve, so external calls are switched off there.
-
-**Configuration** (`.env`): `TEAM_EXTERNAL_MODE` (`off` / `ask` / `auto`), `TEAM_MAX_EXTERNAL` (0–5), `KARP_AGENT_CARD_URL`, `A2A_TIMEOUT` (seconds, default 120).
-
-The code: `app/agent_repo/external/karp.py` (`ask_karp`, the `RemoteA2aAgent` per skill, result conversion), `app/agent_repo/fact_checker_agent/` and `check_external_allowed` in `app/agent_repo/team_controls.py`.
-
-### 9.6 How the Report Graph works (graph-based workflow)
+### 9.6 Report Graph (graph-based workflow)
 
 <img src="docs/teams/report-graph.svg" width="420" height="270" alt="Report Graph diagram">
 
 <sub>The same job as an explicit graph: the research is joined and collected, and a review gate routes the draft back to the writer or on to the PDF.</sub>
-
-The same task as the Report Writer, but defined as an explicit **directed graph** with the ADK 2 `Workflow` class (`app/agent_repo/report_graph/`):
 
 ```text
 START → prepare_topic ─┬→ web_research ───┐
@@ -836,34 +497,24 @@ START → prepare_topic ─┬→ web_research ───┐
                                                    └ "approved" → publish_pdf
 ```
 
-- **Nodes** are LLM agents (`web_research`, `course_research`, `draft_writer`, `critic`), plain Python **function nodes** (`prepare_topic`, `collect_research`, `keep_draft`, `review_gate`, `publish_pdf`) and a **`JoinNode`** that waits for both parallel branches and passes `{node_name: output}` on.
-- **Data flows as node outputs** (`Event(output=…)`): each node's output is the next node's input. Function nodes keep the research and the draft in `ctx.state`.
-- **Data contract:** `critic` has an `output_schema` (`approved`, `issues`).
-- **Conditional routing:** `review_gate` returns `Event(route="revise")` or `Event(route="approved")`; the edge map `{ "revise": draft_writer, "approved": publish_pdf }` picks the next node. `revise` goes back to an earlier node – a cycle – and stops after 3 rounds.
+Nodes are LLM agents, plain Python **function nodes** and a **`JoinNode`** that waits for both branches. Data flows as node outputs; the `critic` has an `output_schema` (`approved`, `issues`); `review_gate` returns `Event(route="revise" | "approved")` and the edge map picks the next node. Code: `app/agent_repo/report_graph/`.
 
-In the chat, function nodes and structured outputs appear as status lines (*🧐 Critic: ✗ not approved – 3 issues*, *⚙️ Review Gate → route revise*); the panel draws the graph from `GET /api/v1/agents` (`graph` = the real edges) and numbers the path the request took.
-
-### 9.7 Summarize + Evaluate: our own external agent via A2A
+### 9.7 Summarize + Evaluate: our own A2A agent
 
 <img src="docs/teams/summary-evaluate.svg" width="420" height="270" alt="Summarize + Evaluate diagram">
 
 <sub>Summarizes your text; then an independent agent outside the app grades the summary over A2A.</sub>
 
-The lecture exercise *"implement an evaluation/critique agent for your summarizer agent as external agent … add it as evaluation after the summarizer"*:
+- **The external agent** `external_agents/summary_critic/`: an ADK `LlmAgent` with an `output_schema` (verdict, scores, issues), published with **`to_a2a()`** and its own agent card (skill `evaluate_summary`). A separate service with its own Dockerfile; it can also run on Hugging Face Spaces (see its README).
+- **The team** `app/agent_repo/summary_team/`: the Summarizer writes the summary, then the evaluator calls `ask_summary_critic` via `RemoteA2aAgent` (`SUMMARY_CRITIC_CARD_URL`), gated by the same external-agents setting.
 
-- **The external agent:** `external_agents/summary_critic/` – an ADK `LlmAgent` with an `output_schema` (verdict, overall score, coverage / faithfulness / conciseness / clarity, strengths, issues, unsupported claims), published with **`to_a2a()`** and its own **agent card** (`/.well-known/agent-card.json`, skill `evaluate_summary`). It has its own `Dockerfile`, `requirements.txt` and a Hugging Face Spaces `README.md` – it is a separate service that knows nothing about this app.
-- **The team:** 🧪 **Summarize + Evaluate** (`app/agent_repo/summary_team/`) is a `SequentialAgent`: the Summarizer writes the summary (`output_key="summary"`), then the Summary Evaluator calls `ask_summary_critic(summary, source)`, which uses ADK's `RemoteA2aAgent` with the critic's agent card URL (`SUMMARY_CRITIC_CARD_URL`). The call passes the same **🌐 External agents** setting as KARP (default *Ask me*), because the summary and its source leave the app.
-- **Seeing it:** the panel shows 🧪 Summary Critic outside the app; click it for its live agent card. `GET /api/v1/external-agents` lists it next to KARP.
-
-**Deploy the critic to Hugging Face Spaces:** create a Space with SDK **Docker**, add the secret `GOOGLE_API_KEY` (a Gemini API key) and the variable `PUBLIC_URL=https://<user>-summary-critic.hf.space`, and push the files of `external_agents/summary_critic/`. Then set `SUMMARY_CRITIC_CARD_URL=https://<user>-summary-critic.hf.space/.well-known/agent-card.json` for the app. Details: `external_agents/summary_critic/README.md`.
-
-### 9.8 How Deep Research works (dynamic workflow)
+### 9.8 Deep Research (dynamic workflow)
 
 <img src="docs/teams/deep-research.svg" width="420" height="270" alt="Deep Research diagram">
 
 <sub>Python decides at runtime: plan the question, research the parts on the web and in the course documents in parallel, ask follow-up questions for gaps (max. 2×), answer.</sub>
 
-The control flow is **plain Python** instead of graph edges (`app/agent_repo/deep_research/`). One orchestrator node (`@node(rerun_on_resume=True)`) runs child nodes with `await ctx.run_node(...)`:
+One orchestrator node (`@node(rerun_on_resume=True)`) runs child nodes in plain Python:
 
 ```text
 plan    = run_node(planner)                         # 2-4 sub-questions (output_schema), decided by the LLM
@@ -874,23 +525,35 @@ loop max. 2×: gaps = run_node(gap_checker, answers)  # complete? follow-up ques
 return run_node(synthesizer, answers)                # the final answer
 ```
 
-- **Runtime routing:** how many researchers run, and whether there is a follow-up round, is decided while the workflow runs.
-- **Web and course:** the `course_researcher` (a Course Expert) answers from the course documents in parallel with the web researchers; the synthesizer says what the lecture says and what the web adds.
-- **Direct data passing:** `ctx.run_node()` returns the child's output to the orchestrator – no state needed.
-- **Checkpointing:** with `rerun_on_resume=True`, a resumed workflow skips children that already finished.
+How many researchers run and whether there is a follow-up round is decided at runtime; `ctx.run_node()` returns outputs directly; finished children are skipped on resume. Code: `app/agent_repo/deep_research/`.
 
-The children are not graph edges, so the module registers them (`register_dynamic_children`) for the panel and 🗺 Topology, where they appear as dashed `run_node` edges; the panel numbers every child run (e.g. three parallel researcher runs).
+### 9.9 Team structures of the lecture
 
-### 9.9 Team structures of the lecture and where to find them
-
-The lecture *Agentic AI Ops – Engineering Agentic AI Systems Across the Full Operational Lifecycle* (chapter 3) presents these structures:
-
-| Structure (lecture) | In this app |
+| Structure (lecture, chapter 3) | In this app |
 |---|---|
-| Collaborative workflow (coordinator + sub-agents, results return to the coordinator) | 🧠 Orchestrator (sub-agents as `AgentTool`s); 🎓 Study Team (coordinator with transfer) |
-| Graph-based workflow (`Workflow`, edges, routes, `JoinNode`, cycles) | 🕸️ Report Graph |
-| Dynamic workflow (`ctx.run_node`, runtime routing, checkpointing) | 🧬 Deep Research |
-| Communication with external agents via A2A | 🌐 KARP (another organisation) and 🧪 Summary Critic (own A2A service) |
-| `RoutedAgent` | not yet – Python ADK (2.15 / 2.16) has no `RoutedAgent`, it exists only in ADK TypeScript |
+| Collaborative workflow (coordinator + sub-agents) | 🧠 Orchestrator (`AgentTool`s); 🎓 Study Team (transfer) |
+| Graph-based workflow | 🕸️ Report Graph |
+| Dynamic workflow (`ctx.run_node`) | 🧬 Deep Research |
+| External agents via A2A | 🌐 KARP and 🧪 Summary Critic |
+| `RoutedAgent` | not yet – exists only in ADK TypeScript |
 
 Template workflow agents (📄 Report Writer) and the self-organizing 🤝 Peer Team go beyond the lecture's list.
+
+## Project structure
+
+```text
+agentic_ai_main.py        FastAPI entry point
+app/
+  agent_repo/             one package per agent/team, tools/, team_controls.py, intros.py, agent_registry.py
+  api/                    REST API (/api/v1), /manual, /evals
+  context/                sessions, artifacts, memory, RAG, OKF (+ learned layer, okf_editor.py)
+  evaluation/             eval runner for the 🧪 Evals page (ADK LocalEvalService, history)
+  handlers/               WebSocket chat, event presenter, inspector, progress plugin
+  knowledge/okf/          OKF knowledge base (course parts not in git)
+  mcp_server/             MCP server at /mcp
+  ui/                     chat UI (HTML/CSS/JS), manual.html, evals.html
+deploy/                   Dockerfile, Cloud Build, Cloud Run service, deploy/README.md
+docs/                     logo and team diagrams (make_diagrams.py)
+evals/                    ADK eval set for the Course Expert (adk web / adk eval / 🧪 Evals)
+external_agents/          Summary Critic (own A2A service)
+```

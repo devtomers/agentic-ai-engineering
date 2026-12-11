@@ -36,7 +36,7 @@ _SILENT_CALLS = {"read_board", "load_artifacts", "preload_memory", "load_memory"
 # Tools whose responses are not a member finishing its work.
 _NO_MEMBER_RESPONSE = _SILENT_CALLS | {
     "transfer_to_agent", "record_plan", "post_note", "exit_loop", "search_course_documents",
-    "okf_search", "okf_read", "okf_browse",
+    "okf_search", "okf_read", "okf_browse", "okf_propose",
 }
 
 # What a member is doing while it calls a tool (team overview).
@@ -51,6 +51,7 @@ _CALL_DETAILS = {
     "okf_search": "searches the knowledge base",
     "okf_read": "reads the knowledge base",
     "okf_browse": "browses the knowledge base",
+    "okf_propose": "adds to the knowledge base",
     "google_search_agent": "searches the web",
     "load_artifacts": "reads the uploaded files",
     "preload_memory": "recalls memory",
@@ -104,6 +105,9 @@ def _describe_call(author: str, name: str, args: dict) -> str | None:
         return f"📖 {_label(author)} reads **{args.get('concept', '?')}** in the knowledge base"
     if name == "okf_browse":
         return f"📖 {_label(author)} browses the knowledge base: {args.get('directory') or '/'}"
+    if name == "okf_propose":
+        what = "an update of " + str(args["update_of"]) if args.get("update_of") else "a new concept"
+        return f"📖 {_label(author)} proposes {what} for the knowledge base: **{args.get('title', '?')}**"
     if name == "google_search_agent":
         return f"🔎 {_label(author)} searches the web: “{args.get('request', '')}”"
     if name in _EXTERNAL_TOOLS:

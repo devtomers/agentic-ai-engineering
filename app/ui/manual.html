@@ -66,9 +66,10 @@
     <a href="#teampanel">12. Team at work panel</a>
     <a href="#topology">13. 🗺 Topology</a>
     <a href="#inspector">14. 🔍 Inspector</a>
-    <a href="#privacy">15. Your data</a>
-    <a href="#keys">16. Keyboard and layout</a>
-    <a href="#dev">17. For developers</a>
+    <a href="#evals">15. 🧪 Evals</a>
+    <a href="#privacy">16. Your data</a>
+    <a href="#keys">17. Keyboard and layout</a>
+    <a href="#dev">18. For developers</a>
   </nav>
 
   <main>
@@ -87,7 +88,7 @@
       <h2>2. The screen</h2>
       <table>
         <tr><th>Area</th><th>What it does</th></tr>
-        <tr><td><b>Header</b></td><td>Connection status, ID of the open conversation, <b>🗺 Topology</b> (agent tree), <b>New Session</b> (new conversation with the current agent), <b>❓ Manual</b> (this page).</td></tr>
+        <tr><td><b>Header</b></td><td>Connection status, ID of the open conversation, <b>🗺 Topology</b> (agent tree), <b>New Session</b> (new conversation with the current agent), <b>🧪 Evals</b> (evaluation page), <b>❓ Manual</b> (this page).</td></tr>
         <tr><td><b>Sidebar</b> (left)</td><td>🤖 Agents · 👥 Teams · 📎 Artifacts · 🧠 Memory · 🗂️ RAG Docs · 📖 Knowledge (OKF) · 🎛️ Settings. The buttons stay at the top while the list scrolls.</td></tr>
         <tr><td><b>Tabs</b> (above the chat)</td><td>One tab per open conversation, <b>Close others</b>, <b>🕘</b> all conversations.</td></tr>
         <tr><td><b>Chat</b></td><td>Messages, status lines, approval cards, the 📎 upload button (for agents that read files) and the input field.</td></tr>
@@ -203,6 +204,13 @@
         <li>Click a concept to read it: type, tags, <b>trust level</b> (<i>unverified</i> = written by an LLM, not yet checked by a person), sources with footnotes, and the concepts it <b>links to</b> and is <b>linked from</b>. Links in the text open the target concept.</li>
         <li>In the chat, 📖 status lines show when an agent searches or reads a concept.</li>
       </ul>
+      <h3>The knowledge base grows</h3>
+      <ul>
+        <li>The <b>Course Expert</b> proposes a new concept when it had to look something up in the course documents that the knowledge base didn’t have. The <b>Researcher</b> does so when you ask it to save a result. With <b>Ask me</b> (<a href="#settings">Settings</a>) you approve each one in the chat.</li>
+        <li>Added concepts are marked 🆕, changed ones ✏️, unchecked ones ⚪. <b>⚪ To review</b> above the list shows only those; <b>Show all</b> goes back.</li>
+        <li>In a concept: <b>✓ Mark as checked</b> (trust becomes <i>human-reviewed</i>), <b>🗑 Remove</b> (an added concept), <b>↺ Revert to original</b> (a changed one) or <b>Withdraw my check</b>.</li>
+        <li>🌱 shows how many concepts agents have added or changed. They are kept in the bucket, so the local app and the online version share them.</li>
+      </ul>
     </section>
 
     <section id="settings">
@@ -214,6 +222,7 @@
         <tr><td>Level 4 · Dynamic team building</td><td>May the Orchestrator create new specialists? <b>Off / Ask me / Auto</b>, max. per request, which tools they may get (web search, course documents, uploaded files)</td><td>Ask me · 2 · web + course docs</td></tr>
         <tr><td>Level 5 · Self-organizing team</td><td>May Peer Team members hand work to each other? Off / Ask me / Auto, max. handoffs per request</td><td>Auto · 6</td></tr>
         <tr><td>🌐 External agents (A2A)</td><td>May agents send text to an external agent (KARP; Summary Critic)? Off / Ask me / Auto, max. calls per request. <b>Show KARP’s agent card</b> shows what KARP offers.</td><td>Ask me · 2</td></tr>
+        <tr><td>📖 Knowledge base (OKF)</td><td>May the Course Expert and the Researcher add concepts to the knowledge base? Off / Ask me / Auto, max. new concepts per request.</td><td>Ask me · 2</td></tr>
       </table>
       <p><b>Off</b> blocks the step, <b>Ask me</b> shows an <a href="#chat">approval card</a>, <b>Auto</b> lets it run up to the limit. <b>Reset to defaults</b> restores the values above.</p>
     </section>
@@ -249,8 +258,27 @@
       </table>
     </section>
 
+    <section id="evals">
+      <h2>15. 🧪 Evals – how well does an agent do?</h2>
+      <p><b>🧪 Evals</b> in the header opens the evaluation page. It runs an <i>eval set</i> – questions with the expected tool calls, a reference answer and rubrics – against the real agent and scores the result with ADK’s evaluation.</p>
+      <ol>
+        <li><b>Eval set:</b> pick one; open a case to see its question, expected tool calls, reference answer and rubrics.</li>
+        <li><b>Metrics:</b> tick what to score and set each threshold (0–1). ⚖️ marks metrics an LLM judge scores. <b>Runs per case</b> (1–3) shows how stable the agent is.</li>
+        <li><b>▶ Run eval</b> – takes about a minute per run.</li>
+      </ol>
+      <table>
+        <tr><th>Metric</th><th>Checks</th></tr>
+        <tr><td>Tool trajectory</td><td>The expected tool calls happened, in order (extra calls allowed).</td></tr>
+        <tr><td>Tool parameters</td><td>Share of expected calls with matching name and arguments.</td></tr>
+        <tr><td>Response match</td><td>Word overlap with the reference answer (ROUGE-1) – a rough signal.</td></tr>
+        <tr><td>Answer correct ⚖️</td><td>The judge compares the answer with the reference answer.</td></tr>
+        <tr><td>Answer / tool-use rubrics ⚖️</td><td>The judge checks each rubric of the case; the score is the share fulfilled.</td></tr>
+      </table>
+      <p><b>Result:</b> passed/failed, a bar per metric with its threshold (black line), the effort (duration, tokens, LLM and tool calls), expected vs. actual tool calls (✓ = match), the answer next to the reference and the judge’s reasoning per rubric. <b>History:</b> one small chart per metric over all runs (dashed = threshold; hover for details, click a point to open that run) or a <b>Table</b> with 🗑 to delete a run.</p>
+    </section>
+
     <section id="privacy">
-      <h2>15. Your data</h2>
+      <h2>16. Your data</h2>
       <ul>
         <li><b>Conversations, uploads and reports</b> are stored by the app (sessions on the server, files in cloud storage) until you delete them.</li>
         <li><b>Memory</b> keeps facts about you across conversations (see <a href="#memory">Memory</a>).</li>
@@ -260,7 +288,7 @@
     </section>
 
     <section id="keys">
-      <h2>16. Keyboard and layout</h2>
+      <h2>17. Keyboard and layout</h2>
       <table>
         <tr><th>Action</th><th>How</th></tr>
         <tr><td>Send message</td><td><kbd>Enter</kbd></td></tr>
@@ -272,10 +300,11 @@
     </section>
 
     <section id="dev">
-      <h2>17. For developers</h2>
+      <h2>18. For developers</h2>
       <ul>
         <li><b>MCP server</b> at <code>/mcp</code>: other AI clients (Claude Code, Cursor, ADK agents) can list the agents, ask any agent, summarize texts and files and fetch artifacts. On Cloud Run it needs an API key.</li>
         <li><b>REST API</b> documentation at <a href="/docs"><code>/docs</code></a>.</li>
+        <li><b>Eval sets</b> live in <code>evals/&lt;agent&gt;/*.evalset.json</code> – the same files <code>adk web evals</code> and <code>adk eval</code> use.</li>
         <li>Setup, deployment, evaluation and how every team is built: see the project’s <code>README.md</code>.</li>
       </ul>
     </section>

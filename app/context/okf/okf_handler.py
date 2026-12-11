@@ -11,13 +11,18 @@ Spec: https://github.com/open-knowledge-format/open-knowledge-format/blob/main/S
 
 The bundle is plain files inside the app (``OKF_PATH``, default
 ``app/knowledge/okf``), so it works the same locally and on Cloud Run, needs no
-embeddings and costs nothing. It is read once and cached; ``reload()`` rereads it.
+embeddings and costs nothing. On top of it lies the *learned* layer
+(``okf_store``): concepts the agents add after your approval and your reviews.
+A learned file with the same path replaces the seed file. The merged bundle is
+cached; ``get_bundle()`` rereads it when the learned layer changed (checked at most
+every ``OKF_REFRESH_SECONDS``), so all Cloud Run instances see new concepts.
 """
 
 from __future__ import annotations
 
 import posixpath
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -121,33 +126,58 @@ def freshness(meta: dict) -> str:
 class OkfBundle:
     """One OKF bundle: its concepts, link graph, indexes and bundle metadata."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, learned: dict[str, str] | None = None) -> None:
         self.root = Path(root)
         self.concepts: dict[str, Concept] = {}
         self.indexes: dict[str, str] = {}  # directory ("" = root) -> body of its index.md
         self.metadata: dict = {}
         self.log: str = ""
-        self._load()
+        self.files: dict[str, str] = {}      # merged: path -> text (seed, replaced by learned)
+        self.seed_paths: set[str] = set()
+        self.seed_files: dict[str, str] = {}
+        self.learned_paths: set[str] = set()
+        self._load(learned or {})
 
     # ── Loading ──────────────────────────────────────────────────────────
 
-    def _load(self) -> None:
-        if not self.root.is_dir():
+    def origin(self, concept_id: str) -> str:
+        """seed (as shipped, perhaps reviewed) · learned (added at runtime) · changed (seed content replaced)."""
+        path = concept_id + ".md"
+        if path not in self.learned_paths:
+            return "seed"
+        if path not in self.seed_paths:
+            return "learned"
+        # Only a review (verified) added? Then it is still the seed content.
+        def content(text: str):
+            meta, body = _split_frontmatter(text)
+            meta = {k: v for k, v in (meta or {}).items() if k != "verified"}
+            return meta, body.strip()
+        return "seed" if content(self.files[path]) == content(self.seed_files[path]) else "changed"
+
+    def _load(self, learned: dict[str, str]) -> None:
+        if self.root.is_dir():
+            for path in sorted(self.root.rglob("*.md")):
+                rel = path.relative_to(self.root).as_posix()
+                self.files[rel] = self.seed_files[rel] = path.read_text(encoding="utf-8")
+                self.seed_paths.add(rel)
+        else:
             logger.warning("OKF bundle not found", path=str(self.root))
-            return
-        for path in sorted(self.root.rglob("*.md")):
-            rel = path.relative_to(self.root).as_posix()
+        for rel, text in learned.items():
+            self.files[rel] = text
+            self.learned_paths.add(rel)
+        for rel in sorted(self.files):
             if any(part.startswith(".") for part in rel.split("/")):
                 continue
-            text = path.read_text(encoding="utf-8")
+            text = self.files[rel]
+            name = posixpath.basename(rel)
             directory = posixpath.dirname(rel)
-            if path.name == "index.md":
+            if name == "index.md":
                 meta, body = _split_frontmatter(text)
                 if directory == "" and meta:
                     self.metadata = meta
                 self.indexes[directory] = body if meta is not None else text
                 continue
-            if path.name == "log.md":
+            if name == "log.md":
                 if directory == "":
                     self.log = text
                 continue
@@ -166,7 +196,7 @@ class OkfBundle:
         for concept in self.concepts.values():
             for target_id in concept.links:
                 self.concepts[target_id].backlinks.append(concept.id)
-        logger.info("OKF bundle loaded", path=str(self.root), concepts=len(self.concepts))
+        logger.info("OKF bundle loaded", path=str(self.root), concepts=len(self.concepts), learned=len(self.learned_paths))
 
     def resolve(self, target: str, from_id: str = "") -> str | None:
         """The concept id a link target points to, or None (external, asset, broken link)."""
@@ -226,7 +256,8 @@ class OkfBundle:
             if score:
                 results.append((score, c))
         results.sort(key=lambda r: -r[0])
-        return [{**c.summary(), "score": round(s, 1)} for s, c in results[:limit]]
+        return [{**c.summary(), "trust": trust_tier(c.meta), "origin": self.origin(c.id), "score": round(s, 1)}
+                for s, c in results[:limit]]
 
     def detail(self, concept: Concept) -> dict:
         """The full concept: metadata, body, links and backlinks, trust and freshness."""
@@ -238,6 +269,8 @@ class OkfBundle:
             "superseded_by": self.resolve(str(meta["superseded_by"]), concept.id) if meta.get("superseded_by") else None,
             "trust": trust_tier(meta),
             "freshness": freshness(meta),
+            "origin": self.origin(concept.id),
+            "learned_copy": concept.id + ".md" in self.learned_paths,
             "generated": meta.get("generated"),
             "verified": _as_list(meta.get("verified")),
             "sources": [s for s in _as_list(meta.get("sources")) if isinstance(s, dict)],
@@ -254,6 +287,7 @@ class OkfBundle:
             "okf_version": str(self.metadata.get("okf_version") or ""),
             "license": self.metadata.get("license"),
             "path": str(self.root),
+            "learned_store": _learned_store_name(),
             "directories": self.directories(),
             "concepts": [
                 {
@@ -262,6 +296,8 @@ class OkfBundle:
                     "status": str(c.meta.get("status") or "stable"),
                     "trust": trust_tier(c.meta),
                     "freshness": freshness(c.meta),
+                    "origin": self.origin(c.id),
+                    "learned_copy": c.id + ".md" in self.learned_paths,
                     "links": c.links,
                 }
                 for c in self.concepts.values()
@@ -271,18 +307,48 @@ class OkfBundle:
 
 
 _bundle: OkfBundle | None = None
+_checked_at = 0.0
+_fingerprint: tuple = ()
+
+
+def _learned_store_name() -> str:
+    from app.context.okf.okf_store import get_store
+    return get_store().describe()
+
+
+def _read_bundle() -> OkfBundle:
+    global _fingerprint, _checked_at
+    from app.context.okf.okf_store import get_store
+    store = get_store()
+    try:
+        learned = store.files()
+        _fingerprint = store.fingerprint()
+    except Exception as e:  # the seed bundle still works without the learned layer
+        logger.warning("OKF learned layer could not be read", error=str(e))
+        learned = {}
+    _checked_at = time.monotonic()
+    return OkfBundle(config.OKF_PATH, learned)
 
 
 def get_bundle() -> OkfBundle:
-    """The app's knowledge bundle (read once)."""
-    global _bundle
+    """The app's knowledge bundle: seed + learned layer, reread when the learned layer changed."""
+    global _bundle, _checked_at
     if _bundle is None:
-        _bundle = OkfBundle(config.OKF_PATH)
+        _bundle = _read_bundle()
+    elif time.monotonic() - _checked_at > config.OKF_REFRESH_SECONDS:
+        from app.context.okf.okf_store import get_store
+        _checked_at = time.monotonic()
+        try:
+            changed = get_store().fingerprint() != _fingerprint
+        except Exception:
+            changed = False
+        if changed:
+            _bundle = _read_bundle()
     return _bundle
 
 
 def reload() -> OkfBundle:
     """Read the bundle again (after its files changed)."""
     global _bundle
-    _bundle = OkfBundle(config.OKF_PATH)
+    _bundle = _read_bundle()
     return _bundle

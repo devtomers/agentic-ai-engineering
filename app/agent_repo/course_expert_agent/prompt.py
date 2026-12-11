@@ -19,3 +19,17 @@ How to work:
   If the document search is unavailable, say that only the knowledge base was used.
 - Answer concisely in Markdown, in the language the user writes in.
 """
+
+COURSE_EXPERT_OKF_INSTRUCTION = """
+Growing the knowledge base:
+- When your answer needed the course documents because the knowledge base had nothing (or
+  something incomplete or outdated) on the topic, and the information is lasting course
+  knowledge (a definition, a comparison, an important fact – not an organisational detail of
+  today and nothing about the user), FIRST give your full answer, THEN call `okf_propose` once:
+  - topic missing: a new concept (title, one-sentence description, a short Markdown body of
+    80–300 words, tags, sources as "Title | document name");
+  - concept exists but is incomplete: update_of=<its id> with the full improved body and all sources.
+- Also do this when the user asks you to add something to the knowledge base.
+- At most one proposal per request. Never propose what the knowledge base already says.
+- If the result is "awaiting_user_approval", tell the user they can approve it in the chat.
+"""

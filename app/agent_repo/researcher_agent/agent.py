@@ -5,7 +5,8 @@ from google.adk.tools import preload_memory
 from google.adk.tools.google_search_tool import GoogleSearchTool
 
 from app.agent_repo.models import default_model
-from app.agent_repo.researcher_agent.prompt import RESEARCHER_INSTRUCTION
+from app.agent_repo.researcher_agent.prompt import RESEARCHER_INSTRUCTION, RESEARCHER_OKF_INSTRUCTION
+from app.agent_repo.tools import okf_propose, okf_read, okf_search
 
 DESCRIPTION = "Researches current information on the web (Google Search) and cites sources."
 
@@ -25,5 +26,9 @@ def create_researcher_agent(
     )
 
 
-# The standalone agent talks to you directly, so it reads the shared memory.
-researcher_agent = create_researcher_agent(extra_tools=[preload_memory])
+# The standalone agent talks to you directly, so it reads the shared memory – and can save
+# a research result to the knowledge base when you ask for it (okf_propose, needs your OK).
+researcher_agent = create_researcher_agent(
+    extra_instruction=RESEARCHER_OKF_INSTRUCTION,
+    extra_tools=[preload_memory, okf_search, okf_read, okf_propose],
+)

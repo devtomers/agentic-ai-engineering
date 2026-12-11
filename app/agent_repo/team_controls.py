@@ -11,6 +11,8 @@ Controlled behaviour:
   - Level 5 (self-organizing team):  handoff mode off / ask / auto, max handoffs
   - External agents (A2A):           mode off / ask / auto, max calls per request
                                      (a call sends data to another organisation)
+  - Knowledge base (OKF):            mode off / ask / auto, max new or updated
+                                     concepts per request
 
 "ask" uses ADK's tool confirmation: the run stops, the UI shows Approve / Reject,
 and the answer resumes the run.
@@ -33,15 +35,18 @@ HANDOFF_MODE = "team_handoff_mode"
 MAX_HANDOFFS = "team_max_handoffs"
 EXTERNAL_MODE = "team_external_mode"
 MAX_EXTERNAL = "team_max_external"
+OKF_MODE = "team_okf_mode"
+MAX_OKF = "team_max_okf"
 
 # Per-request counters ("temp:" state is not persisted between requests).
 _WORKER_CALLS_COUNT = "temp:team_worker_calls"
 _SPAWN_COUNT = "temp:team_spawns"
 _HANDOFF_COUNT = "temp:team_handoffs"
 _EXTERNAL_COUNT = "temp:team_external_calls"
+_OKF_COUNT = "temp:team_okf_writes"
 
-_LIMITS = {MAX_WORKER_CALLS: (1, 20), MAX_SPAWNS: (0, 5), MAX_HANDOFFS: (0, 15), MAX_EXTERNAL: (0, 5)}
-_MODE_SETTINGS = (SPAWN_MODE, HANDOFF_MODE, EXTERNAL_MODE)
+_LIMITS = {MAX_WORKER_CALLS: (1, 20), MAX_SPAWNS: (0, 5), MAX_HANDOFFS: (0, 15), MAX_EXTERNAL: (0, 5), MAX_OKF: (0, 5)}
+_MODE_SETTINGS = (SPAWN_MODE, HANDOFF_MODE, EXTERNAL_MODE, OKF_MODE)
 
 
 # ── Settings ─────────────────────────────────────────────────────────────
@@ -57,6 +62,8 @@ def default_settings() -> dict[str, Any]:
         MAX_HANDOFFS: config.TEAM_MAX_HANDOFFS,
         EXTERNAL_MODE: config.TEAM_EXTERNAL_MODE,
         MAX_EXTERNAL: config.TEAM_MAX_EXTERNAL,
+        OKF_MODE: config.TEAM_OKF_MODE,
+        MAX_OKF: config.TEAM_MAX_OKF,
     }
 
 
@@ -221,4 +228,29 @@ def check_external_allowed(tool_context: ToolContext, agent_label: str, skill: s
             payload={"agent": agent_label, "skill": skill},
         )
     tool_context.state[_EXTERNAL_COUNT] = tool_context.state.get(_EXTERNAL_COUNT, 0) + 1
+    return None
+
+
+# ── Knowledge base (OKF): agents add or update concepts ──────────────────
+
+
+def check_okf_allowed(tool_context: ToolContext, title: str, target: str, update: bool) -> dict | None:
+    """Return a tool result that blocks or pauses a knowledge-base write, or None to proceed."""
+    mode = get_setting(tool_context, OKF_MODE)
+    if mode == "off":
+        return {"status": "disabled", "message": "Adding to the knowledge base is switched off by the user. Just answer."}
+    status = approval_status(tool_context)
+    if status == "rejected":
+        return {"status": "rejected_by_user", "message": "The user did not want this in the knowledge base. Do not propose it again."}
+    limit = int(get_setting(tool_context, MAX_OKF))
+    if status == "pending" and tool_context.state.get(_OKF_COUNT, 0) >= limit:
+        return {"status": "limit_reached", "message": f"Limit of {limit} knowledge-base changes per request reached."}
+    if mode == "ask" and status == "pending":
+        verb = f"Update “{target}” in" if update else f"Add “{title}” to"
+        return request_approval(
+            tool_context,
+            hint=f"{verb} the knowledge base (OKF)? It stays marked as unverified until you review it in 📖 Knowledge.",
+            payload={"title": title, "concept": target, "update": update},
+        )
+    tool_context.state[_OKF_COUNT] = tool_context.state.get(_OKF_COUNT, 0) + 1
     return None

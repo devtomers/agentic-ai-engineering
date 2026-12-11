@@ -87,6 +87,7 @@ header .status .dot.connected { background: #22c55e; }
 
 .session-info #new-session-btn,
 .session-info #topology-btn,
+.session-info #evals-btn,
 .session-info #manual-btn {
   font-size: 0.75rem;
   padding: 4px 10px;
@@ -100,6 +101,7 @@ header .status .dot.connected { background: #22c55e; }
 
 .session-info #new-session-btn:hover,
 .session-info #topology-btn:hover,
+.session-info #evals-btn:hover,
 .session-info #manual-btn:hover {
   background: var(--primary-light);
   border-color: var(--primary);
@@ -2173,6 +2175,16 @@ body.tp-resizing { cursor: col-resize; user-select: none; }
   font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--muted); margin: 12px 0 4px;
 }
+.okf-growth { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 0.72rem; color: var(--muted); }
+.okf-review-btn { border: 1px solid var(--border); background: var(--surface, #fff); border-radius: 999px; padding: 2px 10px; font-size: 0.72rem; cursor: pointer; color: inherit; }
+.okf-review-btn.active { background: var(--accent, #257de0); color: #fff; border-color: transparent; }
+.okf-review-btn:disabled { opacity: 0.5; cursor: default; }
+.okf-origin { font-size: 0.75rem; }
+.okf-review { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 0.76rem; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+.okf-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.okf-act { border: 1px solid var(--border); background: transparent; border-radius: 8px; padding: 3px 9px; font-size: 0.75rem; cursor: pointer; color: inherit; }
+.okf-act.ok { border-color: #0aac23; color: #0a7f1c; }
+.okf-act:disabled { opacity: 0.5; }
 .okf-row { padding: 7px 10px; border-radius: 10px; cursor: pointer; transition: background 0.15s; }
 .okf-row:hover { background: var(--bg); }
 .okf-name { font-size: 0.84rem; font-weight: 600; }
@@ -2210,4 +2222,4 @@ body.tp-resizing { cursor: col-resize; user-select: none; }
 .okf-fnref { color: var(--primary-hover); font-size: 0.62rem; margin-left: 1px; }
 .okf-fn { font-size: 0.7rem; color: var(--muted); margin-top: 6px; }
 
-.session-info #manual-btn { text-decoration: none; display: inline-block; }
+.session-info #manual-btn, .session-info #evals-btn { text-decoration: none; display: inline-block; }

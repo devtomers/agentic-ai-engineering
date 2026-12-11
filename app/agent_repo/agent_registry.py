@@ -52,6 +52,7 @@ AGENT_REGISTRY: dict[str, dict] = {
     },
     "researcher_agent": {
         "memory_write": True,
+        "team_controls": ["okf"],
         "agent": researcher_agent,
         "label": "Researcher",
         "description": "Researches current information on the web, with sources.",
@@ -59,6 +60,7 @@ AGENT_REGISTRY: dict[str, dict] = {
     },
     "course_expert_agent": {
         "memory_write": True,
+        "team_controls": ["okf"],
         "agent": course_expert_agent,
         "label": "Course Expert",
         "description": "Answers only from the course documents (RAG).",

@@ -3,9 +3,9 @@
 from google.adk.agents import LlmAgent
 from google.adk.tools import preload_memory
 
-from app.agent_repo.course_expert_agent.prompt import COURSE_EXPERT_INSTRUCTION
+from app.agent_repo.course_expert_agent.prompt import COURSE_EXPERT_INSTRUCTION, COURSE_EXPERT_OKF_INSTRUCTION
 from app.agent_repo.models import default_model
-from app.agent_repo.tools import OKF_TOOLS, search_course_documents
+from app.agent_repo.tools import OKF_TOOLS, okf_propose, search_course_documents
 
 DESCRIPTION = "Answers questions only from the course knowledge base (OKF) and the course documents (RAG), with citations."
 
@@ -24,5 +24,10 @@ def create_course_expert_agent(
     )
 
 
-# The standalone agent talks to you directly, so it reads the shared memory.
-course_expert_agent = create_course_expert_agent(extra_tools=[preload_memory])
+# The standalone agent talks to you directly, so it reads the shared memory – and it lets the
+# knowledge base grow: what it had to find in the course documents becomes a concept
+# (okf_propose; 🎛️ Settings › Knowledge base decides whether it asks you first).
+course_expert_agent = create_course_expert_agent(
+    extra_instruction=COURSE_EXPERT_OKF_INSTRUCTION,
+    extra_tools=[preload_memory, okf_propose],
+)

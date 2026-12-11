@@ -295,7 +295,8 @@ function switchSidebarTab(tab) {
 // detail view with the rendered text, sources, trust level, links and backlinks.
 
 var okfData = null;
-var OKF_DIR_LABELS = { concepts: "Concepts", workflows: "Workflow patterns", course: "Course", project: "This project", "": "Top level" };
+var okfReviewOnly = false;  // filter: only concepts that agents added or changed and you haven't checked
+var OKF_DIR_LABELS = { learned: "Learned (added by agents)", concepts: "Concepts", workflows: "Workflow patterns", course: "Course", project: "This project", "": "Top level" };
 var OKF_TRUST = {
   "unverified": ["\u26AA", "unverified – nobody has confirmed it yet"],
   "machine-confirmed": ["\uD83D\uDD35", "machine-confirmed"],
@@ -316,8 +317,27 @@ async function loadOkf() {
     '<div class="okf-sub">' + okfData.concepts.length + " concepts \u00B7 OKF " + escapeHtml(okfData.okf_version || "?") +
     " \u00B7 " + okfData.concepts.reduce(function (n, c) { return n + c.links.length; }, 0) + " links</div>" +
     '<div class="okf-desc">' + escapeHtml(okfData.description) + "</div>";
+  var toReview = okfData.concepts.filter(okfNeedsReview).length;
+  var learned = okfData.concepts.filter(function (c) { return c.origin !== "seed"; }).length;
+  var bar = document.createElement("div");
+  bar.className = "okf-growth";
+  bar.innerHTML = '<span title="Stored in ' + escapeHtml(okfData.learned_store || "") + '">\uD83C\uDF31 ' + learned + " added or changed by agents</span>" +
+    '<button class="okf-review-btn' + (okfReviewOnly ? " active" : "") + '"' + (toReview || okfReviewOnly ? "" : " disabled") + ">" +
+    (okfReviewOnly ? "Show all" : "\u26AA To review (" + toReview + ")") + "</button>";
+  bar.querySelector("button").onclick = function () { okfReviewOnly = !okfReviewOnly; loadOkf(); };
+  head.appendChild(bar);
   renderOkfList(document.getElementById("okf-search").value);
 }
+
+/** Added or changed by an agent and not yet checked by you. */
+function okfNeedsReview(c) {
+  return c.origin !== "seed" && c.trust !== "human-reviewed";
+}
+
+var OKF_ORIGIN = {
+  learned: ["\uD83C\uDD95", "added by an agent"],
+  changed: ["\u270F\uFE0F", "changed by an agent (the original ships with the app)"],
+};
 
 function renderOkfList(query) {
   var list = document.getElementById("okf-list");
@@ -325,6 +345,7 @@ function renderOkfList(query) {
   list.hidden = false;
   var q = (query || "").trim().toLowerCase();
   var concepts = okfData.concepts.filter(function (c) {
+    if (okfReviewOnly && !okfNeedsReview(c)) return false;
     return !q || (c.title + " " + c.description + " " + c.tags.join(" ") + " " + c.id).toLowerCase().indexOf(q) >= 0;
   });
   if (!concepts.length) { list.innerHTML = '<p class="okf-empty">No matching concept.</p>'; return; }
@@ -344,7 +365,10 @@ function renderOkfList(query) {
       var row = document.createElement("div");
       row.className = "okf-row";
       row.title = c.id;
-      row.innerHTML = '<div class="okf-name">' + escapeHtml(c.title) + ' <span class="okf-type">' + escapeHtml(c.type) + "</span></div>" +
+      var origin = OKF_ORIGIN[c.origin];
+      var badge = (origin ? ' <span class="okf-origin" title="' + origin[1] + '">' + origin[0] + "</span>" : "") +
+        (okfNeedsReview(c) ? ' <span class="okf-origin" title="unverified – check it">\u26AA</span>' : "");
+      row.innerHTML = '<div class="okf-name">' + escapeHtml(c.title) + ' <span class="okf-type">' + escapeHtml(c.type) + "</span>" + badge + "</div>" +
         '<div class="okf-row-desc">' + escapeHtml(c.description) + "</div>";
       row.onclick = function () { openOkfConcept(c.id); };
       list.appendChild(row);
@@ -378,6 +402,7 @@ async function openOkfConcept(id) {
       (c.status !== "stable" ? " \u00B7 " + escapeHtml(c.status) : "") +
       (c.freshness !== "fresh" ? " \u00B7 \u26A0 " + escapeHtml(c.freshness) : "") +
       (c.generated && c.generated.at ? " \u00B7 " + escapeHtml(String(c.generated.at).slice(0, 10)) : "") + "</div>" +
+    okfReviewBox(c) +
     (c.tags.length ? '<div class="okf-tags">' + c.tags.map(function (t) { return "<span>#" + escapeHtml(t) + "</span>"; }).join("") + "</div>" : "") +
     '<div class="okf-body markdown-body">' + renderMarkdown(okfFootnotes(c.body)) + "</div>" +
     (c.links_to.length ? '<div class="okf-section">Links to (' + c.links_to.length + ")</div>" + chips(c.links_to) : "") +
@@ -395,10 +420,47 @@ async function openOkfConcept(id) {
     };
   });
   detail.querySelectorAll(".okf-chip").forEach(function (b) { b.onclick = function () { openOkfConcept(b.dataset.okf); }; });
+  detail.querySelectorAll("[data-okf-action]").forEach(function (b) {
+    b.onclick = function () { okfReviewAction(b.dataset.okfAction, c.id, b); };
+  });
   document.getElementById("okf-list").hidden = true;
   detail.hidden = false;
   detail.scrollTop = 0;
   document.getElementById("panel-okf").scrollTop = 0;
+}
+
+/** Origin, who wrote it, and the review buttons (check / remove / revert / withdraw review). */
+function okfReviewBox(c) {
+  var origin = OKF_ORIGIN[c.origin];
+  var by = c.generated && c.generated.by ? String(c.generated.by).replace(/^agent:/, "") : "";
+  var lines = [];
+  if (origin) lines.push(origin[0] + " " + escapeHtml(origin[1]) + (by ? " (" + escapeHtml(by) + ")" : ""));
+  var checked = (c.verified || []).filter(function (v) { return /^human/.test(v.by || ""); });
+  if (checked.length) lines.push("\uD83D\uDFE2 checked " + escapeHtml(String(checked[checked.length - 1].at || "").slice(0, 10)));
+  var buttons = [];
+  if (c.trust !== "human-reviewed") buttons.push('<button class="okf-act ok" data-okf-action="verify">\u2713 Mark as checked</button>');
+  if (c.origin === "learned") buttons.push('<button class="okf-act" data-okf-action="remove">\uD83D\uDDD1 Remove</button>');
+  else if (c.origin === "changed") buttons.push('<button class="okf-act" data-okf-action="remove">\u21BA Revert to original</button>');
+  else if (c.learned_copy) buttons.push('<button class="okf-act" data-okf-action="remove">Withdraw my check</button>');
+  if (!lines.length && !buttons.length) return "";
+  return '<div class="okf-review">' + (lines.length ? "<div>" + lines.join("<br>") + "</div>" : "") +
+    (buttons.length ? '<div class="okf-review-actions">' + buttons.join("") + "</div>" : "") + "</div>";
+}
+
+async function okfReviewAction(action, id, btn) {
+  if (action === "remove" && !confirm(btn.textContent.trim() + " – " + id + "?")) return;
+  btn.disabled = true;
+  var res;
+  try {
+    res = await (await fetch(action === "verify" ? "/api/v1/okf/verify?id=" + encodeURIComponent(id)
+                                                : "/api/v1/okf/concept?id=" + encodeURIComponent(id),
+                             { method: action === "verify" ? "POST" : "DELETE" })).json();
+  } catch (e) { res = { status: "error", message: String(e) }; }
+  if (res.status !== "ok") { alert(res.message || "Failed: " + res.status); btn.disabled = false; return; }
+  okfData = null;
+  await loadOkf();
+  if (res.action === "removed") renderOkfList(document.getElementById("okf-search").value);
+  else openOkfConcept(id);
 }
 
 /** OKF cites sources with Markdown footnotes ([^id] → sources[].id); marked.js has none, so render them here. */
@@ -2647,7 +2709,7 @@ function stateCategory(key) {
   if (key.indexOf("temp:") === 0) return ["temp", "temp: – this request only"];
   if (key.indexOf("user:") === 0) return ["user", "user: – all sessions of the user"];
   if (key.indexOf("app:") === 0) return ["app", "app: – all users of the app"];
-  if (/^team_(max_|spawn_|handoff_mode|external_mode)/.test(key)) return ["settings", "your settings (sent with each message)"];
+  if (/^team_(max_|spawn_|handoff_mode|external_mode|okf_mode)/.test(key)) return ["settings", "your settings (sent with each message)"];
   return ["session", "session"];
 }
 

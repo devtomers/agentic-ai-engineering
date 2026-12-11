@@ -97,6 +97,12 @@ def create_app() -> FastAPI:
         html = (ui_dir / "manual.html").read_text(encoding="utf-8")
         return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
 
+    @app.get("/evals", response_class=HTMLResponse)
+    async def evals_page():
+        """🧪 Evals: run the ADK eval sets and chart the results (linked from the header)."""
+        html = (ui_dir / "evals.html").read_text(encoding="utf-8")
+        return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
+
     # ── Health-check ───────────────────────────────────────────────────────
 
     @app.get("/health")

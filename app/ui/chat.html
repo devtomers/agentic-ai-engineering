@@ -20,6 +20,7 @@
     <div class="session-info">
       <span id="session-id"></span>
       <button id="topology-btn" onclick="showTopology()" title="The real agent tree of the selected agent or team">&#128506; Topology</button>
+      <a id="evals-btn" href="/evals" target="_blank" rel="noopener" title="Evals: run the ADK eval sets and see the results as charts">&#129514; Evals</a>
       <a id="manual-btn" href="/manual" target="_blank" rel="noopener" title="Manual: every function of this app">&#10067; Manual</a>
       <button id="new-session-btn" onclick="newSessionTab()" title="Start a new conversation with this agent (the current one stays in its tab)">New Session</button>
     </div>
@@ -165,6 +166,17 @@
               <input type="number" min="0" max="5" data-setting="team_max_external" />
             </label>
             <button class="link-btn" onclick="showAgentCard('karp')">Show KARP's agent card</button>
+          </section>
+
+          <section class="team-section" data-control="okf">
+            <h3>📖 Knowledge base (OKF)</h3>
+            <p class="team-help">May agents add new concepts to the knowledge base? New concepts stay marked as unverified until you check them in 📖 Knowledge.</p>
+            <div class="mode-switch" data-setting="team_okf_mode">
+              <button data-mode="off">Off</button><button data-mode="ask">Ask me</button><button data-mode="auto">Auto</button>
+            </div>
+            <label class="team-row">Max. new concepts per request
+              <input type="number" min="0" max="5" data-setting="team_max_okf" />
+            </label>
           </section>
 
           <button class="team-reset" onclick="resetTeamSettings()">Reset to defaults</button>

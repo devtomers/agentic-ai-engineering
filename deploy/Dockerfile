@@ -19,8 +19,8 @@ COPY pyproject.toml uv.lock ./
 # gets exactly the versions in uv.lock (the tested local environment).
 # - uv comes from PyPI like every other package, in its latest version. The
 #   package versions come from uv.lock, so they do not change with uv itself.
-# - --no-dev leaves out the dev group (ADK evaluation tools): evals run
-#   locally, not on Cloud Run.
+# - --no-dev leaves out the dev group (test tools). The ADK eval tools are a
+#   runtime dependency: the 🧪 Evals page runs evaluations in the app.
 # - --frozen fails the build if uv.lock is out of date with pyproject.toml.
 # - uv is only needed here, so it is removed again in the same layer.
 RUN /usr/local/bin/python -m pip install --no-cache-dir uv \
@@ -30,6 +30,8 @@ RUN /usr/local/bin/python -m pip install --no-cache-dir uv \
 # Copy application source
 COPY agentic_ai_main.py ./
 COPY app/ ./app/
+# Eval sets for the 🧪 Evals page (same files as `adk web evals`)
+COPY evals/ ./evals/
 
 # Expose the port Cloud Run will route traffic to
 EXPOSE 8080

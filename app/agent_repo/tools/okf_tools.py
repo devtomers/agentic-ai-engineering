@@ -7,8 +7,14 @@ tools – the agent explores it step by step instead of getting everything at on
 1. ``okf_search``  – find concepts by keyword: titles, types and descriptions only.
 2. ``okf_read``    – open one concept: its text, sources, trust level, links and backlinks.
 3. ``okf_browse``  – walk the bundle's directory indexes.
+4. ``okf_propose`` – add a new concept or improve one (the knowledge base grows). Gated by
+   🎛️ Settings › Knowledge base: off / ask me (default) / auto; written to the learned
+   layer as *unverified* until the user reviews it.
 """
 
+from google.adk.tools import ToolContext
+
+from app.agent_repo import team_controls as tc
 from app.context.okf import get_bundle
 
 
@@ -72,4 +78,67 @@ def okf_browse(directory: str = "") -> dict:
     return {"status": "ok", **listing}
 
 
+def _parse_source(text: str, index: int) -> dict:
+    """"Title | resource" or just a resource (URL, document name, concept id)."""
+    title, _, resource = text.partition("|")
+    title, resource = title.strip(), resource.strip()
+    if not resource:
+        title, resource = "", title
+    return {"id": f"s{index}", "title": title or resource, "resource": resource}
+
+
+def okf_propose(
+    title: str,
+    description: str,
+    body: str,
+    sources: list[str],
+    tool_context: ToolContext,
+    tags: list[str] | None = None,
+    directory: str = "learned",
+    update_of: str = "",
+) -> dict:
+    """Add a new concept to the course knowledge base (OKF), or improve an existing one.
+
+    Use it only for lasting, reusable knowledge the knowledge base does not have yet
+    (a definition, a comparison, a fact from the course documents or a reliable web
+    source) – never for personal information about the user. Search first; if a
+    concept on the topic exists, read it and pass its id as update_of with the full
+    improved body. Depending on the user's settings this asks the user first.
+
+    Args:
+        title: Short title, e.g. "Prompt caching".
+        description: One sentence: what the concept explains.
+        body: The concept in Markdown (about 80–300 words). Link related concepts like
+            [RAG](/concepts/rag.md).
+        sources: Where the facts come from, each "Title | URL or document name or concept id".
+        tags: A few lowercase keywords.
+        directory: For new concepts: "learned" (default) or an existing directory such as "concepts".
+        update_of: Id of an existing concept to replace with an improved version (e.g. "concepts/rag").
+
+    Returns:
+        A dict with "status" (ok, awaiting_user_approval, rejected_by_user, disabled, exists, ...) and a message.
+    """
+    bundle = get_bundle()
+    update = bool(update_of.strip())
+    if update and bundle.find(update_of) is None:
+        return {"status": "not_found", "message": f"No concept '{update_of}'. Leave update_of empty to add a new concept."}
+    target = bundle.find(update_of).id if update else f"{(directory or 'learned').strip('/')}/…"
+    blocked = tc.check_okf_allowed(tool_context, title, target, update)
+    if blocked:
+        return blocked
+    from app.context.okf.okf_editor import propose_concept
+
+    return propose_concept(
+        title=title,
+        description=description,
+        body=body,
+        by=f"agent:{tool_context.agent_name}",
+        directory=directory,
+        tags=tags,
+        sources=[_parse_source(s, i + 1) for i, s in enumerate(sources or []) if str(s).strip()],
+        update_of=update_of.strip() or None,
+    )
+
+
 OKF_TOOLS = [okf_search, okf_read, okf_browse]
+"""Read-only tools: every agent that uses the knowledge base gets these."""
