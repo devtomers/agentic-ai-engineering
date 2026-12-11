@@ -216,7 +216,22 @@ function switchSidebarTab(tab) {
 
 // ── Artifact listing ────────────────────────────────────────
 
+// Which artifacts the panel shows: "chat" (current conversation) or "all" (every
+// conversation and agent, read from the bucket). Remembered in the browser.
+var artifactScope = localStorage.getItem("artifactScope") === "all" ? "all" : "chat";
+
+function setArtifactScope(scope) {
+  artifactScope = scope;
+  localStorage.setItem("artifactScope", scope);
+  document.querySelectorAll(".artifact-scope-btn").forEach(function (b) {
+    b.classList.toggle("active", b.dataset.scope === scope);
+  });
+  loadArtifacts();
+}
+
 async function loadArtifacts() {
+  setArtifactScopeButtons();
+  if (artifactScope === "all") return loadAllArtifacts();
   if (!selectedAgentId) return;
   try {
     if (!currentSessionId) return renderArtifactList([]);
@@ -230,22 +245,101 @@ async function loadArtifacts() {
   }
 }
 
+function setArtifactScopeButtons() {
+  document.querySelectorAll(".artifact-scope-btn").forEach(function (b) {
+    b.classList.toggle("active", b.dataset.scope === artifactScope);
+  });
+}
+
+function artifactUrl(agentId, sessionId, name, user) {
+  return "/api/v1/artifacts/download?agent_id=" + encodeURIComponent(agentId) +
+    "&session_id=" + encodeURIComponent(sessionId) + "&filename=" + encodeURIComponent(name) +
+    (user === "mcp" ? "&user=mcp" : "");
+}
+
 function renderArtifactList(artifacts) {
   artifactListEl.innerHTML = "";
   if (artifacts.length === 0) {
-    artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts yet.</p>';
+    artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts in this chat yet.</p>';
     return;
   }
   artifacts.forEach(function (name) {
     var item = document.createElement("a");
     item.className = "artifact-item";
-    item.href = "/api/v1/artifacts/download?agent_id=" + encodeURIComponent(selectedAgentId) +
-      "&session_id=" + encodeURIComponent(currentSessionId) + "&filename=" + encodeURIComponent(name);
+    item.href = artifactUrl(selectedAgentId, currentSessionId, name);
     item.download = name;
     item.innerHTML =
       '<span class="artifact-icon">' + artifactIcon(name) + '</span>' +
       '<span class="artifact-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
       '<span class="artifact-download">⬇</span>';
+    artifactListEl.appendChild(item);
+  });
+}
+
+/** Every artifact of every conversation and agent, newest first. */
+async function loadAllArtifacts() {
+  artifactListEl.innerHTML = '<p class="artifact-empty">Loading all artifacts\u2026</p>';
+  try {
+    var resp = await fetch("/api/v1/artifacts/all");
+    var data = await resp.json();
+    if (artifactScope === "all") renderAllArtifacts(data.artifacts || []);
+  } catch (e) {
+    console.error("Failed to load all artifacts:", e);
+    artifactListEl.innerHTML = '<p class="artifact-empty">Could not load the artifacts.</p>';
+  }
+}
+
+function formatSize(bytes) {
+  if (!bytes && bytes !== 0) return "";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB";
+  return (bytes / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function formatDay(ts) {
+  if (!ts) return "";
+  var d = new Date(ts * 1000), today = new Date();
+  var sameDay = d.toDateString() === today.toDateString();
+  return sameDay ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                 : d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
+
+function renderAllArtifacts(files) {
+  artifactListEl.innerHTML = "";
+  if (!files.length) {
+    artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts yet.</p>';
+    return;
+  }
+  var count = document.createElement("p");
+  count.className = "artifact-count";
+  count.textContent = files.length + (files.length === 1 ? " file" : " files") + " in all conversations";
+  artifactListEl.appendChild(count);
+  files.forEach(function (f) {
+    var meta = agents.find(function (a) { return a.id === f.agent_id; }) || { icon: "\uD83E\uDD16", label: f.agent_id };
+    var here = f.agent_id === selectedAgentId && f.session_id === currentSessionId && f.user !== "mcp";
+    var tab = tabState.tabs.find(function (t) { return t.session_id === f.session_id; });
+    var chat = f.user === "mcp" ? "via MCP"
+      : here ? "this chat"
+      : (f.title || (tab && tab.title)) ? "\u201C" + (f.title || tab.title) + "\u201D"
+      : f.exists ? "untitled chat"
+      : { cloud: "chat in the cloud app", local: "chat in the local app", deleted: "deleted chat" }[f.chat] || "other chat";
+    var item = document.createElement("div");
+    item.className = "artifact-item artifact-rich" + (here ? " is-here" : "");
+    item.innerHTML =
+      '<a class="artifact-main" href="' + artifactUrl(f.agent_id, f.session_id, f.filename, f.user) + '" download="' + escapeHtml(f.filename) + '" title="' +
+        escapeHtml("Download " + f.filename + "\n" + meta.label + " \u00B7 " + chat + " \u00B7 " + (f.updated ? new Date(f.updated * 1000).toLocaleString() : "")) + '">' +
+        '<span class="artifact-icon">' + artifactIcon(f.filename) + "</span>" +
+        '<span class="artifact-text">' +
+          '<span class="artifact-name">' + escapeHtml(f.filename) +
+            (f.versions > 1 ? ' <span class="artifact-ver">v' + (f.version + 1) + "</span>" : "") + "</span>" +
+          '<span class="artifact-meta">' + meta.icon + " " + escapeHtml(meta.label) + " \u00B7 " + escapeHtml(chat) +
+            " \u00B7 " + formatDay(f.updated) + (f.size ? " \u00B7 " + formatSize(f.size) : "") + "</span>" +
+        "</span>" +
+        '<span class="artifact-download">\u2B07</span>' +
+      "</a>" +
+      (f.exists && !here ? '<button class="artifact-open" title="Open this conversation">\uD83D\uDCAC</button>' : "");
+    var open = item.querySelector(".artifact-open");
+    if (open) open.onclick = function () { openTab(f.agent_id, f.session_id); };
     artifactListEl.appendChild(item);
   });
 }

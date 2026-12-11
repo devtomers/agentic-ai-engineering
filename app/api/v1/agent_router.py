@@ -1,7 +1,9 @@
 """Agent listing API – v1."""
 
+import asyncio
 import base64
 import time
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Query
@@ -158,16 +160,85 @@ async def get_artifacts(
     return {"artifacts": keys}
 
 
+def _list_all_artifacts(prefixes: dict[tuple[str, str], str]) -> list[dict]:
+    """Every artifact file (newest version) under the given ``{app}/{user}/`` prefixes.
+
+    Blob names: ``{app}/{user}/{session_id}/{filename}/{version}``
+    (user-scoped files: ``{app}/{user}/user/{filename}/{version}``).
+    """
+    bucket = artifact_service_handler.service.bucket
+    files: dict[tuple, dict] = {}
+    for (agent_id, user_id), prefix in prefixes.items():
+        for blob in bucket.list_blobs(prefix=prefix):
+            parts = blob.name[len(prefix):].split("/")
+            if len(parts) < 3 or not parts[-1].isdigit():
+                continue
+            session_id, filename, version = parts[0], "/".join(parts[1:-1]), int(parts[-1])
+            key = (agent_id, user_id, session_id, filename)
+            found = files.get(key)
+            if found is None or version > found["version"]:
+                files[key] = {
+                    "agent_id": agent_id,
+                    "user": "mcp" if user_id == config.MCP_USER_ID else "browser",
+                    "session_id": session_id,
+                    "filename": filename,
+                    "version": version,
+                    "versions": (found["versions"] if found else 0),
+                    "size": blob.size,
+                    "updated": blob.updated.timestamp() if blob.updated else None,
+                }
+            files[key]["versions"] += 1
+    return sorted(files.values(), key=lambda f: f["updated"] or 0, reverse=True)
+
+
+@agent_router.get("/artifacts/all")
+async def get_all_artifacts() -> dict:
+    """All artifacts of the browser user, newest first, across all agents and conversations.
+
+    Read directly from the bucket (no LLM). ``title`` / ``exists`` come from the session
+    service: conversations of another environment (local SQLite vs. Cloud Run) share the
+    bucket, but not the sessions – those have no title and cannot be opened here.
+    """
+    # The browser user's files, plus files added through the MCP server (its own user id).
+    prefixes = {
+        (a["id"], user): f"{app_name_for(a['id'])}/{user}/"
+        for a in list_agents() for user in (config.USER_ID, config.MCP_USER_ID)
+    }
+    files = await asyncio.to_thread(_list_all_artifacts, prefixes)
+    titles: dict[tuple, str] = {}
+    for s in (await get_sessions())["sessions"]:
+        titles[(s["agent_id"], s["session_id"])] = s["title"] or ""
+    for f in files:
+        key = (f["agent_id"], f["session_id"])
+        f["exists"] = f["user"] == "browser" and key in titles
+        f["title"] = titles.get(key, "")
+        # Where is the conversation? Agent Runtime (Cloud Run) session ids are numbers,
+        # SQLite (local) ids are UUIDs.
+        cloud_id = f["session_id"].isdigit()
+        here_is_cloud = config.SESSION_BACKEND == "VERTEX"
+        f["chat"] = ("mcp" if f["user"] == "mcp" else "here" if f["exists"]
+                     else "cloud" if cloud_id and not here_is_cloud
+                     else "local" if not cloud_id and here_is_cloud else "deleted")
+    return {"artifacts": files}
+
+
+def _attachment(filename: str) -> str:
+    """Content-Disposition that also works for non-ASCII names (RFC 6266 / 5987)."""
+    ascii_name = filename.encode("ascii", "replace").decode().replace("?", "_").replace('"', "")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+
+
 @agent_router.get("/artifacts/download")
 async def download_artifact(
     agent_id: str = Query(..., description="Agent ID"),
     session_id: str = Query(..., description="Session ID"),
     filename: str = Query(..., description="Artifact filename"),
+    user: str = Query("browser", description="'browser' or 'mcp' (files added via the MCP server)"),
 ) -> Response:
     """Download a single artifact by filename."""
     part = await artifact_service_handler.service.load_artifact(
         app_name=app_name_for(agent_id),
-        user_id=config.USER_ID,
+        user_id=config.MCP_USER_ID if user == "mcp" else config.USER_ID,
         session_id=session_id,
         filename=filename,
     )
@@ -186,7 +257,7 @@ async def download_artifact(
     return Response(
         content=data,
         media_type=mime,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": _attachment(filename)},
     )
 
 

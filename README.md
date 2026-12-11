@@ -309,6 +309,13 @@ Where sessions are stored is set by `SESSION_BACKEND`:
 
 The open tabs are remembered in the browser (`localStorage`); the conversations themselves are on the server. The REST API offers `GET /api/v1/sessions` (all conversations) and `DELETE /api/v1/sessions?agent_id=…&session_id=…`.
 
+**📎 Artifacts** – files the agents create (PDF reports) and files you upload are stored per conversation in the bucket (`GcsArtifactService`: `<app>/<user>/<session>/<file>/<version>`). The panel has two views:
+
+- **Current chat** – the files of the open conversation.
+- **All artifacts** – every file of every agent and conversation, newest first (`GET /api/v1/artifacts/all`, read straight from the bucket, no LLM). Each entry shows the agent, the conversation (its tab name, or *chat in the cloud app* / *chat in the local app* / *deleted chat* / *via MCP*), date and size; click to download, 💬 opens the conversation. Local and Cloud Run use the same bucket, so both apps see all files – but only their own conversations.
+
+The choice is remembered in the browser.
+
 **One run per conversation:** if the same conversation is open in two windows and both send at the same time, the second one waits (*"This conversation is busy in another window…"*) instead of writing conflicting events. Should it still happen (e.g. on several Cloud Run instances), the chat asks you to reopen the tab.
 
 ### 6.2 Inspector: events, state and session

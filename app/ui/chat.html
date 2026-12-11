@@ -66,6 +66,10 @@
 
       <div class="sidebar-panel" id="panel-artifacts" style="display:none">
         <div class="current-agent-badge" id="artifact-agent-badge"></div>
+        <div class="artifact-scope" role="tablist" aria-label="Which artifacts">
+          <button class="artifact-scope-btn active" data-scope="chat" role="tab" onclick="setArtifactScope('chat')">Current chat</button>
+          <button class="artifact-scope-btn" data-scope="all" role="tab" onclick="setArtifactScope('all')">All artifacts</button>
+        </div>
         <div id="artifact-list" class="artifact-list">
           <p class="artifact-empty">No artifacts yet.</p>
         </div>
