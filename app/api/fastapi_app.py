@@ -1,5 +1,6 @@
 """FastAPI application factory."""
 
+import asyncio
 import hashlib
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from app import config
 from app.api.v1.agent_router import agent_router
 from app.api.v1.ws_router import ws_router
 from app.mcp_server.http import create_mcp_route, mcp_enabled, mcp_lifespan
@@ -17,14 +19,28 @@ from app.telemetry import configure_telemetry
 logger = structlog.get_logger(__name__)
 
 
+async def _rag_startup_sync() -> None:
+    """Bring documents placed in gs://<bucket>/rag/ into the RAG corpus (background)."""
+    from app.context.rag.rag_engine_handler import rag_engine_handler
+
+    try:
+        result = await rag_engine_handler.sync_bucket()
+        logger.info("RAG startup sync", result=result)
+    except Exception:
+        logger.warning("RAG startup sync failed", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan – startup / shutdown hooks."""
     logger.info("FastAPI application starting")
+    sync_task = asyncio.create_task(_rag_startup_sync()) if config.RAG_AUTO_SYNC else None
     async with AsyncExitStack() as stack:
         if app.state.mcp_enabled:
             await stack.enter_async_context(mcp_lifespan())
         yield
+    if sync_task and not sync_task.done():
+        sync_task.cancel()
     logger.info("FastAPI application shutting down")
 
 

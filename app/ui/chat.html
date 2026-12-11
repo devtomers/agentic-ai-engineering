@@ -80,10 +80,24 @@
 
       <div class="sidebar-panel" id="panel-rag" style="display:none">
         <div class="current-agent-badge" id="rag-agent-badge"></div>
-        <div class="rag-import-bar">
-          <input type="text" id="rag-gcs-input" placeholder="gs://bucket/path/to/file.pdf" />
-          <button id="rag-import-btn" onclick="importRagFile()">Import</button>
+        <div class="rag-drop" id="rag-drop">
+          <div class="rag-drop-title">Add course documents</div>
+          <div class="rag-drop-sub">Drop files here or</div>
+          <button class="rag-choose" onclick="document.getElementById('rag-file-input').click()">Choose files</button>
+          <input type="file" id="rag-file-input" multiple hidden accept=".pdf,.docx,.pptx,.txt,.md,.markdown,.html,.htm,.json,.csv" />
+          <div class="rag-drop-hint" id="rag-drop-hint">PDF, Word, PowerPoint, text, Markdown, HTML – searchable right away.</div>
         </div>
+        <div class="rag-sync-row">
+          <button class="rag-sync" id="rag-sync-btn" onclick="syncRagBucket()" title="Add files that were put into the bucket folder directly">&#8635; Sync from bucket</button>
+        </div>
+        <p class="rag-import-status" id="rag-import-status"></p>
+        <details class="rag-advanced">
+          <summary>Import from another gs:// path</summary>
+          <div class="rag-import-bar">
+            <input type="text" id="rag-gcs-input" placeholder="gs://bucket/path/to/file.pdf" />
+            <button id="rag-import-btn" onclick="importRagFile()">Import</button>
+          </div>
+        </details>
         <div id="rag-file-list" class="rag-file-list">
           <p class="rag-empty">No documents yet.</p>
         </div>

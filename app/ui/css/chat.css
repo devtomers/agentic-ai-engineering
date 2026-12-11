@@ -451,7 +451,7 @@ header .status .dot.connected { background: #22c55e; }
   padding: 6px 14px;
   border: none;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--primary);
   color: #fff;
   font-size: 0.82rem;
   font-weight: 600;
@@ -459,9 +459,11 @@ header .status .dot.connected { background: #22c55e; }
   white-space: nowrap;
 }
 
-.rag-import-bar button:hover {
-  filter: brightness(1.1);
-}
+.rag-import-bar button:hover { background: var(--primary-hover); }
+.rag-import-bar button:disabled { opacity: 0.6; cursor: progress; }
+.rag-import-status { font-size: 0.75rem; color: var(--muted); padding: 0 14px 6px; line-height: 1.35; }
+.rag-import-status.error { color: var(--error-text); }
+.rag-import-status:empty { display: none; }
 
 .rag-file-list {
   padding: 4px 14px 14px;
@@ -2030,3 +2032,36 @@ header .status .dot.connected { background: #22c55e; }
 .tp-box { fill: none; stroke: #94a3b8; stroke-opacity: 0.55; stroke-dasharray: 4 4; }
 .tp-box-loop { stroke: #f59e0b; stroke-opacity: 0.6; }
 .tp-box-label { font-size: 8px; fill: var(--muted); font-family: "SF Mono", "Fira Code", monospace; }
+
+/* Course documents (RAG): upload area, sync, advanced import */
+.rag-drop {
+  margin: 10px 14px 6px;
+  padding: 14px 12px;
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  text-align: center;
+  background: var(--bg);
+  transition: border-color 0.15s, background 0.15s;
+}
+.rag-drop.over { border-color: var(--primary); background: var(--primary-light); }
+.rag-drop.busy { opacity: 0.6; pointer-events: none; }
+.rag-drop-title { font-weight: 600; font-size: 0.88rem; }
+.rag-drop-sub { font-size: 0.75rem; color: var(--muted); margin: 2px 0 8px; }
+.rag-choose {
+  border: none; border-radius: 8px; padding: 6px 14px; font-size: 0.82rem; font-weight: 600;
+  background: var(--primary); color: #fff; cursor: pointer;
+}
+.rag-choose:hover { background: var(--primary-hover); }
+.rag-drop-hint { font-size: 0.7rem; color: var(--muted); margin-top: 8px; line-height: 1.35; }
+.rag-path { display: block; font-family: "SF Mono", "Fira Code", monospace; word-break: break-all; margin-top: 2px; }
+.rag-sync-row { padding: 0 14px 4px; }
+.rag-sync {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: 8px; padding: 4px 10px; font-size: 0.75rem; cursor: pointer;
+}
+.rag-sync:hover { border-color: var(--primary); }
+.rag-sync:disabled { opacity: 0.6; cursor: progress; }
+.rag-import-status { white-space: pre-line; }
+.rag-advanced { padding: 0 14px 6px; font-size: 0.75rem; color: var(--muted); }
+.rag-advanced summary { cursor: pointer; padding: 4px 0; }
+.rag-advanced .rag-import-bar { padding: 6px 0 0; }

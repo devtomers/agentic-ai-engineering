@@ -311,6 +311,11 @@ async function loadRagFiles() {
   try {
     var resp = await fetch("/api/v1/rag/files");
     var data = await resp.json();
+    if (data.folder) {
+      document.getElementById("rag-drop-hint").innerHTML =
+        "PDF, Word, PowerPoint, text, Markdown, HTML \u2013 searchable right away. Stored in " +
+        '<span class="rag-path">' + escapeHtml(data.folder) + "</span>";
+    }
     renderRagFileList(data.files || []);
   } catch (e) {
     console.error("Failed to load RAG files:", e);
@@ -347,9 +352,98 @@ function renderRagFileList(files) {
   });
 }
 
+// Add course documents: upload in the panel (stored in gs://<bucket>/rag/ and indexed
+// right away) or sync files that were put into that folder directly.
+var RAG_MAX_BYTES = 25 * 1024 * 1024;
+
+function setRagStatus(text, isError) {
+  var status = document.getElementById("rag-import-status");
+  status.className = "rag-import-status" + (isError ? " error" : "");
+  status.textContent = text;
+}
+
+function readAsBase64(file) {
+  return new Promise(function (resolve, reject) {
+    var reader = new FileReader();
+    reader.onload = function () { resolve(String(reader.result).split(",")[1]); };
+    reader.onerror = function () { reject(reader.error); };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadRagFiles(fileList) {
+  var files = Array.from(fileList || []);
+  if (!files.length) return;
+  var tooBig = files.filter(function (f) { return f.size > RAG_MAX_BYTES; });
+  files = files.filter(function (f) { return f.size <= RAG_MAX_BYTES; });
+  if (!files.length) { setRagStatus("Files must be smaller than 25 MB.", true); return; }
+  var drop = document.getElementById("rag-drop");
+  drop.classList.add("busy");
+  setRagStatus("Adding " + files.length + " file(s) \u2013 uploading, chunking and embedding\u2026");
+  try {
+    var payload = { files: [] };
+    for (var i = 0; i < files.length; i++) {
+      payload.files.push({ name: files[i].name, data: await readAsBase64(files[i]) });
+    }
+    var data = await (await fetch("/api/v1/rag/upload", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    })).json();
+    var parts = (data.results || []).map(function (r) {
+      return (r.status === "added" ? "\u2705 " : r.status === "exists" ? "\u2022 " : "\u26A0\uFE0F ") + r.name +
+        (r.status === "added" ? " added" : r.message ? " \u2013 " + r.message : "");
+    });
+    if (tooBig.length) parts.push("\u26A0\uFE0F " + tooBig.map(function (f) { return f.name; }).join(", ") + " \u2013 larger than 25 MB");
+    setRagStatus(parts.join("\n"), (data.results || []).some(function (r) { return r.status === "error"; }));
+    loadRagFiles();
+  } catch (e) {
+    setRagStatus("Upload failed: " + e.message, true);
+  } finally {
+    drop.classList.remove("busy");
+    document.getElementById("rag-file-input").value = "";
+  }
+}
+
+async function syncRagBucket() {
+  var btn = document.getElementById("rag-sync-btn");
+  btn.disabled = true;
+  setRagStatus("Checking the bucket folder for new files\u2026");
+  try {
+    var data = await (await fetch("/api/v1/rag/sync", { method: "POST" })).json();
+    if (data.status !== "ok") { setRagStatus("Sync failed: " + (data.message || "unknown error"), true); return; }
+    var text = data.added.length ? "\u2705 Added: " + data.added.join(", ") : "\u2713 Up to date \u2013 no new files.";
+    if (data.failed && data.failed.length) text += "\n\u26A0\uFE0F Failed: " + data.failed.map(function (f) { return f.name; }).join(", ");
+    setRagStatus(text, data.failed && data.failed.length);
+    loadRagFiles();
+  } catch (e) {
+    setRagStatus("Sync failed: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+(function initRagUpload() {
+  var drop = document.getElementById("rag-drop");
+  var input = document.getElementById("rag-file-input");
+  if (!drop || !input) return;
+  input.addEventListener("change", function () { uploadRagFiles(input.files); });
+  ["dragenter", "dragover"].forEach(function (evt) {
+    drop.addEventListener(evt, function (e) { e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave", "drop"].forEach(function (evt) {
+    drop.addEventListener(evt, function (e) { e.preventDefault(); drop.classList.remove("over"); });
+  });
+  drop.addEventListener("drop", function (e) { uploadRagFiles(e.dataTransfer.files); });
+})();
+
 async function importRagFile() {
   var uri = ragGcsInput.value.trim();
   if (!uri) return;
+  var btn = document.getElementById("rag-import-btn");
+  var status = document.getElementById("rag-import-status");
+  btn.disabled = true;
+  btn.textContent = "Importing\u2026";
+  status.className = "rag-import-status";
+  status.textContent = "Reading, chunking and embedding the documents \u2013 this can take a minute or two.";
   try {
     var resp = await fetch("/api/v1/rag/import", {
       method: "POST",
@@ -359,28 +453,34 @@ async function importRagFile() {
     var data = await resp.json();
     if (data.status === "ok") {
       ragGcsInput.value = "";
+      status.textContent = "\u2705 Imported " + (data.imported_count || 0) + " file(s).";
       loadRagFiles();
     } else {
-      alert("Import failed: " + (data.message || "Unknown error"));
+      status.className = "rag-import-status error";
+      status.textContent = "Import failed: " + (data.message || "Unknown error");
     }
   } catch (e) {
     console.error("Failed to import RAG file:", e);
-    alert("Import failed: " + e.message);
+    status.className = "rag-import-status error";
+    status.textContent = "Import failed: " + e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Import";
   }
 }
 
 async function deleteRagFile(fileName) {
-  if (!confirm("Remove this document from the RAG corpus?")) return;
+  if (!confirm("Remove this document from the course documents (and from the bucket folder)?")) return;
+  setRagStatus("Removing\u2026 (this takes a few seconds)");
   try {
     var resp = await fetch("/api/v1/rag/files?file_name=" + encodeURIComponent(fileName), { method: "DELETE" });
     var data = await resp.json();
-    if (data.status === "ok") {
-      loadRagFiles();
-    } else {
-      alert("Delete failed: " + (data.message || "Unknown error"));
-    }
+    if (data.status === "ok") setRagStatus("\u2713 Removed.");
+    else setRagStatus("Remove failed: " + (data.message || "Unknown error"), true);
+    loadRagFiles();
   } catch (e) {
     console.error("Failed to delete RAG file:", e);
+    setRagStatus("Remove failed: " + e.message, true);
   }
 }
 

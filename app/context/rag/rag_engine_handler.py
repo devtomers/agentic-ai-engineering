@@ -1,7 +1,14 @@
 """RAG engine handler – manages an Agent Platform RAG corpus for document retrieval.
 
 Auto-provisions a RAG corpus on first use if ``RAG_CORPUS`` is not set.
-Provides helpers for importing files and listing documents.
+
+Documents get into the corpus without manual steps:
+  - ``add_document``: a file added in the UI is stored in ``gs://<bucket>/rag/`` and
+    uploaded straight into the corpus (``rag.upload_file``) – searchable right away.
+  - ``sync_bucket``: files in ``gs://<bucket>/rag/`` that the corpus does not have yet are
+    uploaded too (at startup and on demand), so dropping files there is enough.
+Both use direct upload instead of a GCS import, which needs no bucket-ownership lookup
+via the Cloud Resource Manager API. ``import_files`` (any gs:// path) is still available.
 
 Uses the ``agentplatform`` client (``client.rag``), which replaces the
 deprecated ``vertexai.preview.rag`` module.
@@ -10,8 +17,11 @@ deprecated ``vertexai.preview.rag`` module.
 from __future__ import annotations
 
 import asyncio
+import os
+import tempfile
 import threading
 from functools import cache
+from pathlib import PurePosixPath
 
 import agentplatform
 import structlog
@@ -23,6 +33,28 @@ from app import config
 logger = structlog.get_logger(__name__)
 
 _DISPLAY_NAME = "agentic-ai-engineering-rag"
+RAG_PREFIX = "rag/"  # folder in GOOGLE_CLOUD_STORAGE_BUCKET whose files belong in the corpus
+SUPPORTED = {".pdf", ".docx", ".pptx", ".txt", ".md", ".markdown", ".html", ".htm", ".json", ".csv"}
+MAX_BYTES = 25 * 1024 * 1024
+
+
+def _transformation() -> types.RagFileTransformationConfig:
+    """How documents are split before embedding (same for upload and import)."""
+    return types.RagFileTransformationConfig(
+        rag_file_chunking_config=types.RagFileChunkingConfig(
+            fixed_length_chunking=types.RagFileChunkingConfigFixedLengthChunking(
+                chunk_size=1024,
+                chunk_overlap=200,
+            ),
+        ),
+    )
+
+
+@cache
+def _bucket():
+    from google.cloud import storage
+
+    return storage.Client(project=config.GOOGLE_CLOUD_PROJECT).bucket(config.GOOGLE_CLOUD_STORAGE_BUCKET)
 
 
 @cache
@@ -100,6 +132,9 @@ class RagEngineHandler:
         self._corpus_name: str | None = None
         self._initialized = False
         self._lock = threading.Lock()
+        # Uploads, deletions, syncs and imports change the corpus and the bucket folder
+        # together – one at a time, so a sync never sees a half-deleted document.
+        self._mutex = threading.Lock()
 
     def _ensure_initialized(self) -> None:
         """Lazy-init: provision the corpus on first access (thread-safe)."""
@@ -127,18 +162,15 @@ class RagEngineHandler:
 
     def _import_files_sync(self, gcs_uris: list[str]) -> dict:
         """Synchronous implementation of file import."""
+        with self._mutex:
+            return self._import_files_locked(gcs_uris)
+
+    def _import_files_locked(self, gcs_uris: list[str]) -> dict:
         response = _rag().import_files(
             name=self._corpus_name,
             import_config=types.ImportRagFilesConfig(
                 gcs_source=genai_types.GcsSource(uris=gcs_uris),
-                rag_file_transformation_config=types.RagFileTransformationConfig(
-                    rag_file_chunking_config=types.RagFileChunkingConfig(
-                        fixed_length_chunking=types.RagFileChunkingConfigFixedLengthChunking(
-                            chunk_size=1024,
-                            chunk_overlap=200,
-                        ),
-                    ),
-                ),
+                rag_file_transformation_config=_transformation(),
             ),
         )
         imported = response.imported_rag_files_count or 0
@@ -204,10 +236,102 @@ class RagEngineHandler:
             return []
 
     def _delete_file_sync(self, file_name: str) -> dict:
-        """Synchronous implementation of file deletion."""
-        _rag().delete_file(name=file_name)
-        logger.info("Deleted RAG file", file_name=file_name)
+        """Delete a file from the corpus – and first its copy in gs://<bucket>/rag/, so no
+        sync can bring it back."""
+        with self._mutex:
+            display_name = next(
+                (f["display_name"] for f in self._list_files_sync() if f["name"] == file_name), None
+            )
+            if display_name:
+                blob = _bucket().blob(RAG_PREFIX + display_name)
+                if blob.exists():
+                    blob.delete()
+            _rag().delete_file(name=file_name)
+        logger.info("Deleted RAG file", file_name=file_name, display_name=display_name)
         return {"status": "ok"}
+
+    # ── Adding documents without manual steps ───────────────────────────
+
+    def _upload_to_corpus(self, local_path: str, display_name: str) -> None:
+        _rag().upload_file(
+            corpus_name=self._corpus_name,
+            path=local_path,
+            display_name=display_name,
+            upload_rag_file_config=types.UploadRagFileConfig(
+                rag_file_transformation_config=_transformation(),
+            ),
+        )
+
+    def _add_document_sync(self, filename: str, data: bytes) -> dict:
+        with self._mutex:
+            return self._add_document_locked(filename, data)
+
+    def _add_document_locked(self, filename: str, data: bytes) -> dict:
+        name = PurePosixPath(filename.replace("\\", "/")).name
+        suffix = PurePosixPath(name).suffix.lower()
+        if not name or suffix not in SUPPORTED:
+            return {"name": filename, "status": "error",
+                    "message": f"Unsupported file type – use {', '.join(sorted(SUPPORTED))}"}
+        if len(data) > MAX_BYTES:
+            return {"name": name, "status": "error", "message": "File is larger than 25 MB"}
+        if name in {f["display_name"] for f in self._list_files_sync()}:
+            return {"name": name, "status": "exists", "message": "Already in the course documents"}
+        _bucket().blob(RAG_PREFIX + name).upload_from_string(data)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, name)
+            with open(path, "wb") as f:
+                f.write(data)
+            self._upload_to_corpus(path, name)
+        logger.info("Added RAG document", name=name, size=len(data))
+        return {"name": name, "status": "added"}
+
+    async def add_document(self, filename: str, data: bytes) -> dict:
+        """Store a file in gs://<bucket>/rag/ and upload it into the corpus."""
+        if not self.available:
+            return {"name": filename, "status": "error", "message": "RAG corpus not available"}
+        try:
+            return await asyncio.to_thread(self._add_document_sync, filename, data)
+        except Exception as e:
+            logger.error("Failed to add RAG document", name=filename, error=str(e))
+            return {"name": filename, "status": "error", "message": str(e)}
+
+    def _sync_bucket_sync(self) -> dict:
+        with self._mutex:
+            return self._sync_bucket_locked()
+
+    def _sync_bucket_locked(self) -> dict:
+        existing = {f["display_name"] for f in self._list_files_sync()}
+        added, failed = [], []
+        skipped = 0
+        for blob in _bucket().client.list_blobs(config.GOOGLE_CLOUD_STORAGE_BUCKET, prefix=RAG_PREFIX):
+            name = PurePosixPath(blob.name).name
+            if blob.name.endswith("/") or PurePosixPath(name).suffix.lower() not in SUPPORTED:
+                continue
+            if name in existing:
+                skipped += 1
+                continue
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = os.path.join(tmp, name)
+                    blob.download_to_filename(path)
+                    self._upload_to_corpus(path, name)
+                added.append(name)
+                existing.add(name)
+            except Exception as e:
+                logger.warning("RAG sync failed for file", name=name, error=str(e))
+                failed.append({"name": name, "message": str(e)[:200]})
+        logger.info("RAG bucket sync done", added=len(added), skipped=skipped, failed=len(failed))
+        return {"status": "ok", "added": added, "skipped": skipped, "failed": failed}
+
+    async def sync_bucket(self) -> dict:
+        """Upload every file in gs://<bucket>/rag/ that the corpus does not have yet."""
+        if not self.available:
+            return {"status": "error", "message": "RAG corpus not available"}
+        try:
+            return await asyncio.to_thread(self._sync_bucket_sync)
+        except Exception as e:
+            logger.error("RAG bucket sync failed", error=str(e))
+            return {"status": "error", "message": str(e)}
 
     async def delete_file(self, file_name: str) -> dict:
         """Delete a file from the corpus by resource name."""

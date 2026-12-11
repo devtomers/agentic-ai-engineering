@@ -177,6 +177,14 @@ Enable the [Gemini Enterprise Agent Platform API](https://console.cloud.google.c
 gcloud services enable aiplatform.googleapis.com --project=<PROJECT_ID>
 ```
 
+Also enable the **Cloud Resource Manager API** – the RAG import needs it:
+
+```bash
+gcloud services enable cloudresourcemanager.googleapis.com --project=<PROJECT_ID>
+```
+
+Before every import into the RAG corpus, the `agentplatform` library checks that the Cloud Storage bucket belongs to your project (protection against bucket squatting). It looks up your project number with the Resource Manager API. If that API is disabled, the check fails silently and the import reports a misleading *"Bucket gs://… does not belong to project …"* – even for your own bucket.
+
 
 ## 3. IDE Setup — VS Code (Recommended)
 
@@ -316,7 +324,17 @@ The **🔍 Inspector** bar at the bottom of the window opens a drawer (click it,
 
 Long texts, tool arguments and results are shortened and file contents are never sent back. The data comes from `GET /api/v1/inspect?agent_id=…&session_id=…` (`app/handlers/inspector.py`) and from `inspect` messages during a run.
 
-### 6.3 Run with Docker
+### 6.3 Add course documents (RAG)
+
+The 📚 Course Expert – and every team that asks the course documents – searches a **Vertex AI RAG Engine** corpus (`agentic-ai-engineering-rag`, created automatically on the first start). Adding documents needs no extra step:
+
+- **In the app:** select **📚 Course Expert**, open **🗂️ RAG Docs** and drop files on *Add course documents* (or click *Choose files*). PDF, Word, PowerPoint, text, Markdown and HTML up to 25 MB. Each file is stored in `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` and uploaded straight into the corpus – searchable after a few seconds.
+- **Via the bucket:** put files into `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` (e.g. `gcloud storage cp <file>.pdf gs://<bucket>/rag/`). The app adds every file the corpus does not have yet **when it starts** (`RAG_AUTO_SYNC`, default on) and whenever you click **↻ Sync from bucket**.
+- **Removing:** ✕ in the list removes the document from the corpus *and* from the bucket folder, so it does not come back.
+
+The app uploads files directly into the corpus (`rag.upload_file`). *Import from another gs:// path* (under the upload area) uses a GCS import instead; that one needs the **Cloud Resource Manager API** (see 2.5), otherwise it reports a misleading *"Bucket … does not belong to project …"*.
+
+### 6.4 Run with Docker
 
 The app and its own A2A agent (the **Summary Critic**, see 9.7) run as two containers:
 
@@ -413,7 +431,7 @@ Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) an
 | 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | The model *creates* new specialists |
 | 5 | 🤝 **Peer Team** | Peers transfer to each other, shared board in session state | The peers decide among themselves – no boss |
 
-The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the four **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🎛️ Settings** (the controls of the selected team or agent) and – for the agents that use them – Memory and RAG Docs.
+The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🎛️ Settings** (the controls of the selected team or agent) and – for the agents that use them – Memory and RAG Docs.
 
 | Agent | Sidebar | Team at work panel | 🎛️ Settings |
 |---|---|---|---|

@@ -150,6 +150,9 @@ SESSION_DB_PATH: str = os.getenv("SESSION_DB_PATH", "data/sessions.db")
 # Agent Platform RAG Engine corpus resource name (auto-created if empty).
 # Format: projects/{project}/locations/{location}/ragCorpora/{id}
 RAG_CORPUS: str = os.getenv("RAG_CORPUS", "")
+# Upload files in gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/ that the corpus does not have yet,
+# in the background when the app starts ("false" to switch off).
+RAG_AUTO_SYNC: bool = os.getenv("RAG_AUTO_SYNC", "true").lower() == "true"
 
 
 # ---------------------------------------------------------------------------

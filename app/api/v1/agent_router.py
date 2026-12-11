@@ -1,5 +1,6 @@
 """Agent listing API – v1."""
 
+import base64
 import time
 
 import httpx
@@ -14,7 +15,7 @@ from app.agent_repo.team_controls import default_settings
 from app.agent_repo.team_structure import topology
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
-from app.context.rag.rag_engine_handler import rag_engine_handler
+from app.context.rag.rag_engine_handler import RAG_PREFIX, rag_engine_handler
 from app.handlers.agent_team_app import app_name_for
 from app.handlers.agent_team_handler import TITLE_KEY
 from app.handlers.inspector import session_snapshot
@@ -221,10 +222,42 @@ async def get_memories(
 
 @agent_router.get("/rag/files")
 async def get_rag_files() -> dict:
-    """List all files in the RAG corpus."""
+    """List all files in the RAG corpus (and the bucket folder that is synced into it)."""
+    folder = f"gs://{config.GOOGLE_CLOUD_STORAGE_BUCKET}/{RAG_PREFIX}"
     if not rag_engine_handler.available:
-        return {"files": [], "error": "RAG engine not available"}
-    return {"files": await rag_engine_handler.list_files()}
+        return {"files": [], "folder": folder, "error": "RAG engine not available"}
+    return {"files": await rag_engine_handler.list_files(), "folder": folder}
+
+
+class RagUploadFile(BaseModel):
+    name: str
+    data: str  # base64
+
+
+class RagUploadRequest(BaseModel):
+    files: list[RagUploadFile]
+
+
+@agent_router.post("/rag/upload")
+async def upload_rag_files(body: RagUploadRequest) -> dict:
+    """Add documents: stored in gs://<bucket>/rag/ and uploaded straight into the corpus."""
+    results = []
+    for f in body.files:
+        try:
+            data = base64.b64decode(f.data)
+        except Exception:
+            results.append({"name": f.name, "status": "error", "message": "Invalid file data"})
+            continue
+        results.append(await rag_engine_handler.add_document(f.name, data))
+    added = sum(r["status"] == "added" for r in results)
+    return {"status": "ok" if added or all(r["status"] == "exists" for r in results) else "error",
+            "added": added, "results": results}
+
+
+@agent_router.post("/rag/sync")
+async def sync_rag_bucket() -> dict:
+    """Upload every file in gs://<bucket>/rag/ that the corpus does not have yet."""
+    return await rag_engine_handler.sync_bucket()
 
 
 class RagImportRequest(BaseModel):
