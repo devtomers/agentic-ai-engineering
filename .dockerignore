@@ -24,6 +24,7 @@ __pycache__
 
 # Tests & dev tooling
 tests/
+evals/
 htmlcov/
 .coverage
 .pytest_cache
@@ -32,6 +33,8 @@ htmlcov/
 
 # Documentation
 *.md
+# …except the OKF knowledge base, which the agents read at runtime
+!app/knowledge/**/*.md
 docs/
 references/
 chap-*/

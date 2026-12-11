@@ -100,7 +100,9 @@ gcloud projects add-iam-policy-binding $PROJECT_ID \
   --role="roles/cloudtrace.agent"
 ```
 
-View traces in **Cloud Console → Trace → Trace explorer**.
+View traces in **Cloud Console → Trace → Trace explorer**. Every chat request is its own trace, named `chat <agent>` (e.g. `chat peer_team`), with the ADK spans below it: `invoke_agent`, `generate_content <model>` (tokens, model), `execute_tool <tool>`. Filter by the span attributes `app.agent_id` or `gen_ai.conversation.id` (the session id). The app's log lines carry the same trace id, so Cloud Logging shows a *View trace* link.
+
+Cloud Run's front end marks most incoming requests as *not sampled*; the app ignores that decision (otherwise almost no trace would be recorded) and applies `OTEL_TRACES_SAMPLER_RATIO` instead. Health checks and per-frame WebSocket spans are not traced.
 
 To enable telemetry locally, set `OTEL_ENABLED=true` (requires `gcloud auth application-default login`). To keep only 10 % of traces, set `OTEL_TRACES_SAMPLER_RATIO=0.1`.
 
@@ -144,7 +146,7 @@ Cloud Build runs in Google Cloud, so you don't need Docker locally. The pipeline
 3. Fills in the project ID, the project number and the build ID tag in `deploy/service.yaml`, then deploys a new Cloud Run revision
 4. Allows public access, so the chat UI opens without login (see [1.6](#16-public-access))
 
-`gcloud builds submit` uploads your local files, including uncommitted changes. Files listed in `.gitignore`, such as `.env` and `.venv`, are not uploaded.
+`gcloud builds submit` uploads your local files, including uncommitted changes. `.gcloudignore` decides what is left out: everything in `.gitignore` (such as `.env`, `.venv` and `data/`), **except** the course part of the OKF knowledge base (`app/knowledge/okf/concepts/`, `workflows/`, `course/`). Those files are written from the course material, so git ignores them, but the deployed app needs them. Check the upload list with `gcloud meta list-files-for-upload .`.
 
 ### 1.5 Deploy manually (step by step)
 
@@ -260,6 +262,7 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `RAG_EMBEDDING_MODEL` | `text-embedding-005` | Embedding model used when the RAG corpus is created |
 | `MEMORY_SCOPE` | `agentic_ai_engineering` | Memory Bank scope shared by all agents (one memory of the user instead of one per agent) |
 | `RAG_AUTO_SYNC` | `true` | On start, add files from `gs://<bucket>/rag/` that the corpus does not have yet |
+| `OKF_PATH` | *(not set)* | OKF knowledge base; default `app/knowledge/okf`, which is part of the image (no cloud service, no cost) |
 | `TEAM_SPAWN_MODE` / `TEAM_HANDOFF_MODE` / `TEAM_EXTERNAL_MODE` | `ask` / `auto` / `ask` | Defaults for the agent team controls (`off`, `ask`, `auto`); users can change them in 🎛️ Settings. More limits: `TEAM_MAX_WORKER_CALLS`, `TEAM_MAX_SPAWNS`, `TEAM_SPAWN_TOOLS`, `TEAM_MAX_HANDOFFS`, `TEAM_MAX_EXTERNAL` (see `.env.example`). KARP calls send text to SoulDriver; Cloud Run's default egress reaches it |
 
 **Service settings in `deploy/service.yaml`:** 0–3 instances (no cost while idle; the first request after a pause starts an instance in a few seconds), 1 CPU, **1 GiB** memory (~200 MiB idle, headroom for document uploads), and a request timeout of **3600 s** – the maximum. The timeout also limits how long a WebSocket stays open; the chat reconnects automatically after it.

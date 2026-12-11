@@ -7,6 +7,7 @@ from google.adk.plugins.save_files_as_artifacts_plugin import SaveFilesAsArtifac
 from app.agent_repo import get_agent
 from app.agent_repo.agent_registry import writes_memory
 from app.context.memory.memory_plugin import MemoryWriterPlugin
+from app.handlers.progress_plugin import ProgressPlugin
 
 
 def create_agent_app(agent: BaseAgent) -> App:
@@ -14,7 +15,7 @@ def create_agent_app(agent: BaseAgent) -> App:
 
     Agents you talk to directly also save each request to the shared memory.
     """
-    plugins = [SaveFilesAsArtifactsPlugin()]
+    plugins = [SaveFilesAsArtifactsPlugin(), ProgressPlugin()]
     if writes_memory(agent):
         plugins.append(MemoryWriterPlugin())
     return App(name=f"{agent.name}_app", root_agent=agent, plugins=plugins)

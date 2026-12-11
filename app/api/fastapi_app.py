@@ -91,6 +91,12 @@ def create_app() -> FastAPI:
             html = html.replace(f'"/static/{asset}"', f'"{_versioned(asset)}"')
         return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
 
+    @app.get("/manual", response_class=HTMLResponse)
+    async def manual_page():
+        """User manual of the web app (all functions, linked from the header)."""
+        html = (ui_dir / "manual.html").read_text(encoding="utf-8")
+        return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
+
     # ── Health-check ───────────────────────────────────────────────────────
 
     @app.get("/health")

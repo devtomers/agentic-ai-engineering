@@ -10,6 +10,7 @@ from app.agent_repo.team_controls import sanitize_settings
 from app.config import DEFAULT_AGENT_ID
 from app.handlers.agent_team_handler import AgentTeamHandler
 from app.handlers.session_handler import session_handler
+from app.telemetry import chat_request_span
 
 logger = structlog.get_logger(__name__)
 
@@ -194,11 +195,12 @@ class WebSocketConnectionHandler:
             file_count=len(file_parts),
         )
 
-        # Stream agent events back over the WebSocket
-        async for event_data in handler.stream_agent_response(
-            user_message, files=file_parts, state_delta=self._team_settings(data)
-        ):
-            await ws.send_json(event_data)
+        # Stream agent events back over the WebSocket – one trace per request.
+        with chat_request_span(f"chat {handler.agent_id}", self._span_attributes(handler, files=len(file_parts))):
+            async for event_data in handler.stream_agent_response(
+                user_message, files=file_parts, state_delta=self._team_settings(data)
+            ):
+                await ws.send_json(event_data)
 
         # Signal that the full response stream is complete
         await ws.send_json({"type": "done"})
@@ -217,11 +219,23 @@ class WebSocketConnectionHandler:
             return
         confirmed = bool(data.get("confirmed"))
         logger.info("User answered approval", connection_id=connection_id, confirmed=confirmed)
-        async for event_data in handler.stream_confirmation(
-            confirmation_id, confirmed, state_delta=self._team_settings(data)
-        ):
-            await ws.send_json(event_data)
+        attributes = self._span_attributes(handler, confirmed=confirmed)
+        with chat_request_span(f"chat {handler.agent_id} (approval)", attributes):
+            async for event_data in handler.stream_confirmation(
+                confirmation_id, confirmed, state_delta=self._team_settings(data)
+            ):
+                await ws.send_json(event_data)
         await ws.send_json({"type": "done"})
+
+    @staticmethod
+    def _span_attributes(handler: AgentTeamHandler, **extra) -> dict:
+        """What a chat request's trace is about (shown in Cloud Trace)."""
+        return {
+            "app.agent_id": handler.agent_id,
+            "gen_ai.conversation.id": handler.session_id,
+            "app.adk_app": handler.app_name,
+            **{f"app.{k}": v for k, v in extra.items()},
+        }
 
     @staticmethod
     def _team_settings(data: dict) -> dict | None:

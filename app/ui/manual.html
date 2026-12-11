@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manual – Agentic AI Engineering</title>
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
+  <style>
+    :root {
+      --bg: #f7f7f8; --surface: #fff; --primary: #16a34a; --primary-light: #dcfce7;
+      --text: #1a1a1a; --muted: #6b7280; --border: #e5e7eb; --code: #f3f4f6;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+    header img { width: 28px; height: 28px; }
+    header h1 { font-size: 1.1rem; margin: 0; }
+    header a.back { margin-left: auto; font-size: .85rem; padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--text); text-decoration: none; }
+    header a.back:hover { border-color: var(--primary); color: var(--primary); }
+    .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; padding: 24px; }
+    nav.toc { position: sticky; top: 76px; align-self: start; font-size: .85rem; max-height: calc(100vh - 100px); overflow-y: auto; }
+    nav.toc b { display: block; margin-bottom: 6px; color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; }
+    nav.toc a { display: block; padding: 3px 8px; border-left: 2px solid var(--border); color: var(--text); text-decoration: none; }
+    nav.toc a:hover { border-color: var(--primary); color: var(--primary); }
+    main { min-width: 0; }
+    section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 26px; margin-bottom: 18px; }
+    h2 { font-size: 1.2rem; margin: 0 0 10px; scroll-margin-top: 80px; }
+    h3 { font-size: 1rem; margin: 18px 0 6px; scroll-margin-top: 80px; }
+    p { margin: 6px 0; }
+    ul, ol { margin: 6px 0; padding-left: 22px; }
+    li { margin: 3px 0; }
+    code, kbd { font: .85em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); border-radius: 4px; padding: 1px 5px; }
+    kbd { border: 1px solid var(--border); border-bottom-width: 2px; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: .9rem; }
+    th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+    th { background: var(--bg); font-weight: 600; }
+    .lead { font-size: 1.02rem; }
+    .tip { background: var(--primary-light); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+    .warn { background: #fef3c7; border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+    .chip { display: inline-block; font-size: .72rem; font-weight: 600; padding: 0 6px; border-radius: 9px; background: var(--primary-light); color: #15803d; }
+    .try { color: var(--muted); font-style: italic; }
+    @media (max-width: 860px) { .layout { grid-template-columns: 1fr; padding: 12px; } nav.toc { display: none; } section { padding: 16px; } }
+  </style>
+</head>
+<body>
+<header>
+  <img src="/static/logo.svg" alt="" />
+  <h1>Agentic AI Engineering – Manual</h1>
+  <a class="back" href="/">← Back to the chat</a>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <b>Contents</b>
+    <a href="#start">1. Quick start</a>
+    <a href="#screen">2. The screen</a>
+    <a href="#agents">3. Single agents</a>
+    <a href="#teams">4. Agent teams</a>
+    <a href="#chat">5. Chatting, files and approvals</a>
+    <a href="#conversations">6. Conversations</a>
+    <a href="#artifacts">7. 📎 Artifacts</a>
+    <a href="#memory">8. 🧠 Memory</a>
+    <a href="#rag">9. 🗂️ RAG Docs</a>
+    <a href="#okf">10. 📖 Knowledge (OKF)</a>
+    <a href="#settings">11. 🎛️ Settings</a>
+    <a href="#teampanel">12. Team at work panel</a>
+    <a href="#topology">13. 🗺 Topology</a>
+    <a href="#inspector">14. 🔍 Inspector</a>
+    <a href="#privacy">15. Your data</a>
+    <a href="#keys">16. Keyboard and layout</a>
+    <a href="#dev">17. For developers</a>
+  </nav>
+
+  <main>
+    <section id="start">
+      <h2>1. Quick start</h2>
+      <p class="lead">A study assistant for the FHNW course <i>Agentic AI Engineering</i>. Single agents and agent teams answer your questions, research topics, quiz you and write reports. While they work, you can watch how the agents collaborate.</p>
+      <ol>
+        <li>Pick an agent in <b>🤖 Agents</b> or a team in <b>👥 Teams</b> (left sidebar). The <b>👋 Welcome</b> agent is open by default.</li>
+        <li>Every new conversation starts with a short introduction: what the agent can do, how it is organized and an example request.</li>
+        <li>Type your message and press <kbd>Enter</kbd> (or <b>Send</b>). Status lines show each step the agents take; the answer follows.</li>
+      </ol>
+      <div class="tip">Not sure where to start? Ask the <b>Welcome</b> agent, e.g. “What does the lecture say about graph-based workflows?”, or let the <b>🎓 Study Team</b> pick the right expert for you.</div>
+    </section>
+
+    <section id="screen">
+      <h2>2. The screen</h2>
+      <table>
+        <tr><th>Area</th><th>What it does</th></tr>
+        <tr><td><b>Header</b></td><td>Connection status, ID of the open conversation, <b>🗺 Topology</b> (agent tree), <b>New Session</b> (new conversation with the current agent), <b>❓ Manual</b> (this page).</td></tr>
+        <tr><td><b>Sidebar</b> (left)</td><td>🤖 Agents · 👥 Teams · 📎 Artifacts · 🧠 Memory · 🗂️ RAG Docs · 📖 Knowledge (OKF) · 🎛️ Settings. The buttons stay at the top while the list scrolls.</td></tr>
+        <tr><td><b>Tabs</b> (above the chat)</td><td>One tab per open conversation, <b>Close others</b>, <b>🕘</b> all conversations.</td></tr>
+        <tr><td><b>Chat</b></td><td>Messages, status lines, approval cards, the 📎 upload button (for agents that read files) and the input field.</td></tr>
+        <tr><td><b>Team at work</b> (right)</td><td>Only for teams and the KARP Fact-Checker: a live graph of who is working, the activity log, your decisions, the plan and the shared board.</td></tr>
+        <tr><td><b>🔍 Inspector</b> (bottom)</td><td>The raw view of the conversation: ADK events, session state, session data, timeline.</td></tr>
+      </table>
+    </section>
+
+    <section id="agents">
+      <h2>3. Single agents</h2>
+      <p>Found in <b>🤖 Agents</b>. Each is one LLM agent with its own tools.</p>
+      <table>
+        <tr><th>Agent</th><th>Use it for</th><th>Knows / uses</th></tr>
+        <tr><td>👋 <b>Welcome</b></td><td>Help with setting up and running the project, questions about the lecture (content, deadlines, exam), resources for the next sessions.<br><span class="try">“When is the project due?”</span></td><td>Knowledge base, course documents, memory</td></tr>
+        <tr><td>📝 <b>Summarizer</b></td><td>Summarize a pasted text or an uploaded file; looks up missing background on the web.<br><span class="try">Upload a PDF: “Summarize it in 5 bullet points.”</span></td><td>Your uploads, Google Search, memory</td></tr>
+        <tr><td>🔎 <b>Researcher</b></td><td>Current information from the web, with sources.<br><span class="try">“What’s new in Google ADK 2?”</span></td><td>Google Search, memory</td></tr>
+        <tr><td>📚 <b>Course Expert</b></td><td>Answers <i>only</i> from the course material and cites it. Says so if the material doesn’t cover the question.<br><span class="try">“Which workflow types does the lecture distinguish?”</span></td><td>Knowledge base, course documents, memory</td></tr>
+        <tr><td>🧑‍🏫 <b>Tutor</b></td><td>Quizzes you on a topic, the course documents or an uploaded file and explains mistakes. Remembers your weak topics.<br><span class="try">“Quiz me on multi-agent workflows – 3 questions.”</span></td><td>Knowledge base, course documents, your uploads, memory</td></tr>
+        <tr><td>🌐 <b>KARP Fact-Checker</b> <span class="chip">A2A</span></td><td>Has a claim checked by KARP, an external agent of another company (SoulDriver). KARP asks GPT, Gemini, Grok and Claude.<br><span class="try">“Check: The Eiffel Tower is 330 m tall.”</span></td><td>External agent over A2A – your claim leaves the app (see <a href="#settings">Settings</a>)</td></tr>
+      </table>
+    </section>
+
+    <section id="teams">
+      <h2>4. Agent teams</h2>
+      <p>Found in <b>👥 Teams</b>. Each team shows a different way agents can work together. The chip (<span class="chip">L1</span>–<span class="chip">L5</span>) is the level: how dynamic the collaboration is.</p>
+      <table>
+        <tr><th>Team</th><th>What it does</th><th>Who decides the next step</th></tr>
+        <tr><td>📄 <b>Report Writer</b> <span class="chip">L1</span></td><td>Topic → web and course research in parallel → writer and critic revise up to 3 times → <b>PDF</b> in 📎 Artifacts.<br><span class="try">“Multi-agent systems in Google ADK”</span></td><td>The code: always the same steps</td></tr>
+        <tr><td>🕸️ <b>Report Graph</b> <span class="chip">L1</span></td><td>The same job as an explicit graph; a review gate routes the draft back to the writer or on to the PDF.<br><span class="try">“A2A protocol – what it is and when to use it”</span></td><td>The graph: fixed paths, the gate picks one</td></tr>
+        <tr><td>🧪 <b>Summarize + Evaluate</b> <span class="chip">L1</span></td><td>Summarizes your text or file, then an independent <b>Summary Critic</b> (our own service, over A2A) grades it.<br><span class="try">Paste a text or upload a document.</span></td><td>The code; the grading runs outside the app</td></tr>
+        <tr><td>🎓 <b>Study Team</b> <span class="chip">L2</span></td><td>A coordinator hands your request to the right member: Summarizer, Researcher, Course Expert, Tutor, Fact Checker (KARP) or Report Writer.<br><span class="try">“Quiz me on A2A” · “Write a report on RAG”</span></td><td>The model picks <i>who</i> answers</td></tr>
+        <tr><td>🧬 <b>Deep Research</b> <span class="chip">L3</span></td><td>Splits a research question into 2–4 parts, researches them on the web and in the course documents in parallel, fills gaps (max. 2 extra rounds), writes one answer with sources.<br><span class="try">“Graph-based vs. dynamic workflows – when to use which?”</span></td><td>Python code at runtime</td></tr>
+        <tr><td>🧠 <b>Orchestrator</b> <span class="chip">L3+4</span></td><td>Writes a plan, calls workers like functions (in parallel where possible), checks and combines results. Can create a <b>new specialist</b> at runtime and ask KARP.<br><span class="try">“Compare what the lecture and the web say about agent memory, then have it reviewed.”</span></td><td>The model plans and builds the team</td></tr>
+        <tr><td>🤝 <b>Peer Team</b> <span class="chip">L5</span></td><td>Six equal peers (researcher, course expert, summarizer, writer, critic, fact checker) hand work to each other and share notes on a common board. No boss.<br><span class="try">“Course expert: what does the lecture say about A2A? Then the writer makes 3 sentences of it.”</span></td><td>The peers among themselves</td></tr>
+      </table>
+    </section>
+
+    <section id="chat">
+      <h2>5. Chatting, files and approvals</h2>
+      <h3>Messages and status lines</h3>
+      <ul>
+        <li><kbd>Enter</kbd> sends. While the agents work, “Agent is thinking…” is shown.</li>
+        <li>Small status lines show each step: handoffs, tool calls (e.g. 📖 <i>reads course/exam</i>, 🔎 <i>searches the web</i>), plans, worker calls, new specialists, external calls.</li>
+        <li>Answers are rendered as Markdown (lists, tables, code, links).</li>
+      </ul>
+      <h3>Uploading files</h3>
+      <ul>
+        <li>The <b>📎 paperclip</b> next to the input appears for agents that read files: Summarizer, Tutor, Summarize + Evaluate, Study Team, Orchestrator, Peer Team.</li>
+        <li>PDF, Word, text, Markdown, CSV, JSON, XML, YAML, HTML, LaTeX, logs and images. Up to <b>10 MB per message</b>. Selected files appear above the input; remove one with ×.</li>
+        <li>Uploaded files are stored with the conversation and appear in 📎 Artifacts.</li>
+      </ul>
+      <div class="tip">Want the agents to <i>search</i> a document in every conversation? Add it to <a href="#rag">🗂️ RAG Docs</a> instead of uploading it to one chat.</div>
+      <h3>Approval cards</h3>
+      <p>When a setting is <b>Ask me</b> (see <a href="#settings">Settings</a>), the team pauses and shows a card, e.g. “May the orchestrator create a specialist …?” or “May I send this to KARP?”.</p>
+      <ul>
+        <li><b>Approve</b> lets the step run, <b>Reject</b> stops it; the team continues without it.</li>
+        <li>If you send a new message instead, the card counts as <i>not answered</i>.</li>
+        <li>An open card can still be answered after you reopen the conversation.</li>
+      </ul>
+    </section>
+
+    <section id="conversations">
+      <h2>6. Conversations</h2>
+      <p>Every conversation is stored on the server and can be resumed later – switching agents never deletes anything.</p>
+      <ul>
+        <li><b>Tabs:</b> one per open conversation, named after your first message. <b>New Session</b> (header) starts a new one with the current agent.</li>
+        <li><b>In the sidebar</b>, every agent and team has a <b>+</b> (new conversation with exactly this agent) and, once it has open tabs, a counter like <b>2 ▾</b>: click it for a list of its open conversations (switch, × close, + new).</li>
+        <li><b>Clicking an agent</b> goes to its open tab, or resumes its last conversation. Only an agent you never used starts a new one.</li>
+        <li><b>× on a tab</b> closes it, <b>Close others</b> closes all but the active one. Closing only hides the conversation; it stays on the server. A conversation without any message of yours is deleted when closed.</li>
+        <li><b>🕘 All conversations</b> lists <i>Open tabs</i> and <i>Closed – kept on the server</i>. Click one to reopen it (messages, status lines, approval cards and the team view are replayed). 🗑 deletes one for good; <b>Delete all closed conversations</b> cleans up at once.</li>
+        <li>If the same conversation is open in two windows, a second request waits until the first one is done.</li>
+      </ul>
+      <p>The introduction at the start of a conversation is fixed text – it costs no tokens and is not part of what the model sees.</p>
+    </section>
+
+    <section id="artifacts">
+      <h2>7. 📎 Artifacts</h2>
+      <p>Files the agents create (e.g. the PDF reports) and files you upload.</p>
+      <ul>
+        <li><b>Current chat:</b> the files of the open conversation.</li>
+        <li><b>All artifacts:</b> every file of every agent and conversation, newest first, with agent, conversation, date and size. Click to download; 💬 opens the conversation it belongs to.</li>
+      </ul>
+    </section>
+
+    <section id="memory">
+      <h2>8. 🧠 Memory</h2>
+      <p>The agents remember facts about you across conversations – your level, preferences, weak topics, plans. There is <b>one shared memory</b>: what you tell the Researcher, the Tutor also knows.</p>
+      <ul>
+        <li><b>🧠 Memory</b> lists the remembered facts with their date.</li>
+        <li>Facts are extracted in the background after each request of the single agents, Study Team, Orchestrator and Peer Team – the answer is not delayed.</li>
+        <li>Fixed workflows (Report Writer, Report Graph, Summarize + Evaluate) don’t use memory. Agents that talk to <b>external</b> services (KARP, Summary Critic) never see it.</li>
+        <li>Each agent’s introduction says how it uses memory.</li>
+      </ul>
+    </section>
+
+    <section id="rag">
+      <h2>9. 🗂️ RAG Docs – course documents</h2>
+      <p>The course documents (slides, script) that the course-related agents search: Welcome, Course Expert, Tutor, the course research of Report Writer, Report Graph and Deep Research, and the course experts of the teams. All agents share the same documents.</p>
+      <ul>
+        <li><b>Add:</b> drop files on <i>Add course documents</i> or click <b>Choose files</b> – PDF, Word, PowerPoint, text, Markdown, HTML, JSON, CSV, up to 25 MB each. Searchable after a few seconds.</li>
+        <li><b>↻ Sync from bucket</b> adds files that were copied into the storage bucket directly.</li>
+        <li><b>Import from another gs:// path</b> imports a file from Google Cloud Storage.</li>
+        <li><b>✕</b> removes a document for good (from the search index and from storage).</li>
+      </ul>
+      <div class="warn">The document search costs money while it is switched on, so it may be off at times. The agents then answer from the knowledge base (OKF) only and say so.</div>
+    </section>
+
+    <section id="okf">
+      <h2>10. 📖 Knowledge (OKF) – the knowledge base</h2>
+      <p>About 26 short, linked concepts in the <i>Open Knowledge Format</i>: the lecture’s concepts, the workflow patterns, course organisation and exam, and how this project works. Agents use it before the course documents – it is fast, free and always available.</p>
+      <ul>
+        <li>The list is grouped by directory (Concepts, Workflows, Course, Project). The search box filters titles, tags and descriptions.</li>
+        <li>Click a concept to read it: type, tags, <b>trust level</b> (<i>unverified</i> = written by an LLM, not yet checked by a person), sources with footnotes, and the concepts it <b>links to</b> and is <b>linked from</b>. Links in the text open the target concept.</li>
+        <li>In the chat, 📖 status lines show when an agent searches or reads a concept.</li>
+      </ul>
+    </section>
+
+    <section id="settings">
+      <h2>11. 🎛️ Settings – how far the teams may go</h2>
+      <p>Every box says which agents it affects; the boxes of the selected agent come first and are highlighted. Settings are saved in your browser and apply from your next message.</p>
+      <table>
+        <tr><th>Box</th><th>Controls</th><th>Default</th></tr>
+        <tr><td>Level 3 · Dynamic planning</td><td>Max. worker calls of the Orchestrator per request</td><td>8</td></tr>
+        <tr><td>Level 4 · Dynamic team building</td><td>May the Orchestrator create new specialists? <b>Off / Ask me / Auto</b>, max. per request, which tools they may get (web search, course documents, uploaded files)</td><td>Ask me · 2 · web + course docs</td></tr>
+        <tr><td>Level 5 · Self-organizing team</td><td>May Peer Team members hand work to each other? Off / Ask me / Auto, max. handoffs per request</td><td>Auto · 6</td></tr>
+        <tr><td>🌐 External agents (A2A)</td><td>May agents send text to an external agent (KARP; Summary Critic)? Off / Ask me / Auto, max. calls per request. <b>Show KARP’s agent card</b> shows what KARP offers.</td><td>Ask me · 2</td></tr>
+      </table>
+      <p><b>Off</b> blocks the step, <b>Ask me</b> shows an <a href="#chat">approval card</a>, <b>Auto</b> lets it run up to the limit. <b>Reset to defaults</b> restores the values above.</p>
+    </section>
+
+    <section id="teampanel">
+      <h2>12. Team at work panel</h2>
+      <p>On the right when a team or the KARP Fact-Checker is selected (hidden on narrow screens). Drag its left edge to resize; double-click the edge to reset.</p>
+      <ul>
+        <li><b>Graph:</b> the team as it is built – a hub (lead in the middle) for Study Team and Orchestrator, a circle around the shared board for the Peer Team, the real workflow graph from START for Report Writer, Report Graph, Summarize + Evaluate and Deep Research. External A2A agents sit outside.</li>
+        <li><b>Node states:</b> pulsing green = working · amber = waiting for your approval · ✓ = done · red = blocked · faded = idle. Hover a node for its role; click 🌐 KARP for its agent card.</li>
+        <li><b>Arrows</b> (numbered, newest animated): handoff (green), worker/step call (violet), new specialist (orange), external A2A call (blue), graph edge (teal), result back (dashed grey). Repeats show a counter like <code>5×</code>. A legend sits under the graph.</li>
+        <li><b>Counters</b> at the top: handoffs, worker calls, new specialists, external calls in this request.</li>
+        <li><b>🕘 Activity:</b> everything the agents did in this conversation, grouped by request, newest first.</li>
+        <li><b>✋ Your decisions:</b> each approval with your answer (waiting, approved, rejected, not answered).</li>
+        <li><b>📋 Plan</b> (Orchestrator): the steps, the running one highlighted, done ones ✓. <b>📌 Shared board</b> (Peer Team): the notes the peers posted.</li>
+      </ul>
+    </section>
+
+    <section id="topology">
+      <h2>13. 🗺 Topology</h2>
+      <p>The <b>🗺 Topology</b> button in the header shows the complete agent tree of the selected agent or team, read from the running code: each agent’s type and model, its tools, its guards (limits and approval checks), whom it may hand over to, and the edges between agents (sub-agents, workflow steps in order / in parallel / repeated, agents used as tools, external A2A agents). <kbd>Esc</kbd> closes it.</p>
+    </section>
+
+    <section id="inspector">
+      <h2>14. 🔍 Inspector</h2>
+      <p>The bar at the bottom opens the raw view of the open conversation – what the framework really stored – and updates live. Open/close: click the bar, <kbd>Ctrl</kbd>+<kbd>`</kbd> or <kbd>Alt</kbd>+<kbd>I</kbd>. Drag its top edge to resize; ↻ reloads.</p>
+      <table>
+        <tr><th>Tab</th><th>Shows</th></tr>
+        <tr><td>📜 Events</td><td>Every event grouped by request: time, author, kind (text, call, result, transfer, state, approval, artifact, file, thought, error), summary, tokens. Click a row for its JSON. Search, filter by agent and kind, <b>Follow</b> (auto-scroll), <b>⬇ JSONL</b> download.</td></tr>
+        <tr><td>🧠 State</td><td>The session state as a tree; keys changed in the last request are highlighted. Right: every state change, newest first. <b>Copy JSON</b>.</td></tr>
+        <tr><td>🗂 Session</td><td>Session ID, agent, storage, last update, number of requests and events, total tokens, artifacts, link to the raw JSON.</td></tr>
+        <tr><td>⏱ Timeline</td><td>One request as bars: when each agent worked and how long each tool call took (striped = agents used as tools and A2A calls) – shows parallel and slow steps.</td></tr>
+      </table>
+    </section>
+
+    <section id="privacy">
+      <h2>15. Your data</h2>
+      <ul>
+        <li><b>Conversations, uploads and reports</b> are stored by the app (sessions on the server, files in cloud storage) until you delete them.</li>
+        <li><b>Memory</b> keeps facts about you across conversations (see <a href="#memory">Memory</a>).</li>
+        <li><b>What leaves the app:</b> the model calls (Google Gemini), web searches (Google Search), and – only if allowed in <a href="#settings">Settings</a> – text sent to <b>KARP</b> (another company) or the <b>Summary Critic</b>. Your memory is never sent to these external agents.</li>
+        <li>Settings and open tabs are kept in your browser.</li>
+      </ul>
+    </section>
+
+    <section id="keys">
+      <h2>16. Keyboard and layout</h2>
+      <table>
+        <tr><th>Action</th><th>How</th></tr>
+        <tr><td>Send message</td><td><kbd>Enter</kbd></td></tr>
+        <tr><td>Open / close the Inspector</td><td><kbd>Ctrl</kbd>+<kbd>`</kbd> or <kbd>Alt</kbd>+<kbd>I</kbd></td></tr>
+        <tr><td>Close a dialog (Topology, agent card, conversation list)</td><td><kbd>Esc</kbd></td></tr>
+        <tr><td>Resize the sidebar / team panel / Inspector</td><td>Drag its edge (team panel: double-click the edge to reset)</td></tr>
+        <tr><td>Sidebar on a phone</td><td>☰ in the header</td></tr>
+      </table>
+    </section>
+
+    <section id="dev">
+      <h2>17. For developers</h2>
+      <ul>
+        <li><b>MCP server</b> at <code>/mcp</code>: other AI clients (Claude Code, Cursor, ADK agents) can list the agents, ask any agent, summarize texts and files and fetch artifacts. On Cloud Run it needs an API key.</li>
+        <li><b>REST API</b> documentation at <a href="/docs"><code>/docs</code></a>.</li>
+        <li>Setup, deployment, evaluation and how every team is built: see the project’s <code>README.md</code>.</li>
+      </ul>
+    </section>
+  </main>
+</div>
+</body>
+</html>

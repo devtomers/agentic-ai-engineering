@@ -17,6 +17,7 @@ from app.agent_repo.team_controls import default_settings
 from app.agent_repo.team_structure import topology
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
+from app.context.okf import get_bundle
 from app.context.rag.rag_engine_handler import RAG_PREFIX, rag_engine_handler
 from app.handlers.agent_team_app import app_name_for
 from app.handlers.agent_team_handler import TITLE_KEY
@@ -92,18 +93,20 @@ async def get_external_agents() -> dict:
 
 @agent_router.get("/sessions")
 async def get_sessions() -> dict:
-    """All conversations of the browser user, newest first, across all agents."""
-    sessions = []
+    """All conversations of the browser user, newest first, across all agents (each once)."""
+    agent_of = {}
     for agent in list_agents():
-        app_name = app_name_for(agent["id"])
-        for s in await session_handler.list_sessions(app_name):
-            title = (s.state or {}).get(TITLE_KEY, "")
-            sessions.append({
-                "agent_id": agent["id"],
-                "session_id": s.id,
-                "title": title,
-                "last_update_time": s.last_update_time,
-            })
+        agent_of.setdefault(app_name_for(agent["id"]), agent["id"])
+    sessions = [
+        {
+            "agent_id": agent_of[app],
+            "session_id": s.id,
+            "title": (s.state or {}).get(TITLE_KEY, ""),
+            "last_update_time": s.last_update_time,
+        }
+        for app, s in await session_handler.list_all_sessions(list(agent_of))
+        if app in agent_of
+    ]
     sessions.sort(key=lambda s: s["last_update_time"] or 0, reverse=True)
     return {"sessions": sessions}
 
@@ -286,6 +289,25 @@ async def get_memories(
         return {"memories": facts}
     except Exception as e:
         return {"memories": [], "error": str(e)}
+
+
+# ── OKF knowledge base ──────────────────────────────────────────────────
+
+
+@agent_router.get("/okf")
+async def get_okf() -> dict:
+    """The OKF bundle: metadata, directories and every concept (short form, trust, links)."""
+    return get_bundle().graph()
+
+
+@agent_router.get("/okf/concept")
+async def get_okf_concept(id: str = Query(..., description="Concept id, e.g. concepts/rag")) -> dict:
+    """One OKF concept with body, sources, trust, links and backlinks."""
+    bundle = get_bundle()
+    concept = bundle.find(id)
+    if concept is None:
+        return {"error": f"No concept '{id}'"}
+    return bundle.detail(concept)
 
 
 # ── RAG corpus management ───────────────────────────────────────────────

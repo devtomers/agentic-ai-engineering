@@ -156,6 +156,10 @@ RAG_CORPUS: str = os.getenv("RAG_CORPUS", "")
 # in the background when the app starts ("false" to switch off).
 RAG_AUTO_SYNC: bool = os.getenv("RAG_AUTO_SYNC", "true").lower() == "true"
 
+# OKF knowledge base: a directory of Markdown files in the Open Knowledge Format.
+# Part of the image, so it works locally and on Cloud Run without any cloud service.
+OKF_PATH: str = os.getenv("OKF_PATH", os.path.join(os.path.dirname(__file__), "knowledge", "okf"))
+
 
 # ---------------------------------------------------------------------------
 # Gemini Enterprise Agent Platform initialization (formerly Vertex AI)

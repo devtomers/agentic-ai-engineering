@@ -1,6 +1,7 @@
 """Handler for agent team management and orchestration."""
 
 import asyncio
+import contextlib
 from collections.abc import AsyncGenerator
 
 import structlog
@@ -17,7 +18,8 @@ from app.handlers.agent_team_app import create_agent_app
 from app.handlers.event_presenter import CONFIRMATION_CALL, present_event
 from app.handlers.file_parts import file_to_part
 from app.handlers.inspector import inspect_event
-from app.handlers.session_handler import SessionHandler
+from app.handlers.progress_plugin import progress_queue
+from app.handlers.session_handler import APP_KEY, SessionHandler
 
 logger = structlog.get_logger(__name__)
 
@@ -60,6 +62,7 @@ class AgentTeamHandler:
         self._session_handler = session_handler
         self.session_id: str | None = None
         self.session_title: str = ""
+        self.session_tagged: bool = False
         self.runner: Runner | None = None
         self.agent_id: str | None = None
         self.app_name: str | None = None
@@ -88,6 +91,7 @@ class AgentTeamHandler:
         self.app_name = agent_app.name
         self.session_id = session.id
         self.session_title = str(session.state.get(TITLE_KEY) or "")
+        self.session_tagged = APP_KEY in session.state
         self.runner = build_runner(agent_app, self._session_handler)
         logger.info("Opened session", agent_id=agent_id, session_id=session.id, new=is_new)
         return session, is_new
@@ -240,6 +244,10 @@ class AgentTeamHandler:
             # The first real message names the session (shown on its tab).
             self.session_title = user_query.strip()[:60]
             state_delta = {**(state_delta or {}), TITLE_KEY: self.session_title}
+        if not self.session_tagged:
+            # Sessions from before app tagging get their tag with the next message.
+            state_delta = {**(state_delta or {}), APP_KEY: self.app_name}
+            self.session_tagged = True
         async for message in self._stream(user_message, state_delta):
             yield message
 
@@ -280,12 +288,11 @@ class AgentTeamHandler:
                    "content": "⏳ This conversation is busy in another window – waiting until it is done…"}
         async with lock:
             try:
-                async for event in self.runner.run_async(
-                    user_id=config.USER_ID,
-                    session_id=self.session_id,
-                    new_message=content,
-                    state_delta=state_delta,
-                ):
+                async for item in self._run_with_progress(content, state_delta):
+                    if isinstance(item, dict):  # an agent started (ProgressPlugin)
+                        yield item
+                        continue
+                    event = item
                     for message in present_event(event):
                         yield message
                     if not event.partial:
@@ -302,4 +309,41 @@ class AgentTeamHandler:
                 return
 
         await self._log_session()
+
+    async def _run_with_progress(self, content: Content, state_delta: dict | None) -> AsyncGenerator:
+        """ADK events of the run, merged with the ProgressPlugin's "agent started" messages.
+
+        The run is pumped in its own task into one queue, so a start message can be
+        sent while no event arrives – e.g. a web search inside a model call.
+        """
+        queue: asyncio.Queue = asyncio.Queue()
+        done = object()
+        token = progress_queue.set(queue)  # copied into the pump task and ADK's sub-tasks
+
+        async def pump() -> None:
+            try:
+                async for event in self.runner.run_async(
+                    user_id=config.USER_ID,
+                    session_id=self.session_id,
+                    new_message=content,
+                    state_delta=state_delta,
+                ):
+                    await queue.put(event)
+            except BaseException as e:  # handed to the consumer
+                await queue.put(e)
+            finally:
+                await queue.put(done)
+
+        task = asyncio.create_task(pump())
+        progress_queue.reset(token)
+        try:
+            while (item := await queue.get()) is not done:
+                if isinstance(item, BaseException):
+                    raise item
+                yield item
+        finally:
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(BaseException):
+                    await task
     

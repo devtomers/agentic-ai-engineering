@@ -14,10 +14,10 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 
 **What I can do**
 - Help you set up and run this project (the README has all the steps).
-- Answer questions about the lecture's content from the **course documents**, and name the source.
+- Answer questions about the lecture's content and organisation (deadlines, exam) from the **course knowledge base** and the **course documents**, and name the source.
 - Point you to resources to prepare for the next sessions.
 
-**How I'm organized:** one agent (`LlmAgent`) with one tool, `search_course_documents` (RAG).
+**How I'm organized:** one agent (`LlmAgent`) with the knowledge base tools `okf_search` / `okf_read` / `okf_browse` (OKF, see **📖 Knowledge**) and `search_course_documents` (RAG on the slides).
 
 🧠 **Memory:** I read your shared memory (what the agents know about you) and add what I learn.
 
@@ -50,9 +50,11 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
     "course_expert_agent": """\
 📚 I'm the **Course Expert**.
 
-**What I can do:** answer questions **only** from the course documents, and cite the document. If they don't cover a question, I say so instead of guessing.
+**What I can do:** answer questions **only** from the course material, and cite the source. If it doesn't cover a question, I say so instead of guessing.
 
-**How I'm organized:** one agent with `search_course_documents`, which searches the Vertex AI RAG Engine corpus. You can add documents in **🗂️ RAG Docs**.
+**How I'm organized:** one agent with two knowledge sources:
+- the **knowledge base** (OKF, **📖 Knowledge**): linked concepts I search with `okf_search`, open with `okf_read` and explore along their links,
+- the **course documents** (RAG, **🗂️ RAG Docs**): `search_course_documents` for details from the slides.
 
 🧠 **Memory:** I read your shared memory and add what I learn about you.
 
@@ -66,7 +68,7 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 - Explain what you got wrong.
 - **Remember your progress** across conversations (Memory Bank), so I can repeat your weak topics.
 
-**How I'm organized:** one agent with `preload_memory` (loads what I remember about you), `search_course_documents` and `load_artifacts`. After each answer, the app saves new facts to memory.
+**How I'm organized:** one agent with `preload_memory` (loads what I remember about you), the knowledge base tools (`okf_search`, `okf_read`), `search_course_documents` and `load_artifacts`. After each answer, the app saves new facts to memory.
 
 🧠 **Memory:** the memory is shared – the other agents also know your weak topics.
 

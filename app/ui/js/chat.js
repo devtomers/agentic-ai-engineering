@@ -281,12 +281,151 @@ function switchSidebarTab(tab) {
   panelArtifacts.style.display = (tab === "artifacts") ? "" : "none";
   panelMemory.style.display    = (tab === "memory")    ? "" : "none";
   panelRag.style.display       = (tab === "rag")       ? "" : "none";
+  document.getElementById("panel-okf").style.display = (tab === "okf") ? "" : "none";
   panelTeam.style.display      = (tab === "team")      ? "" : "none";
 
   if (tab === "artifacts") loadArtifacts();
   if (tab === "memory")    loadMemories();
   if (tab === "rag")       loadRagFiles();
+  if (tab === "okf")       loadOkf();
 }
+
+// ── Knowledge base (OKF) ────────────────────────────────────
+// The bundle in app/knowledge/okf: concepts grouped by directory, a search, and a
+// detail view with the rendered text, sources, trust level, links and backlinks.
+
+var okfData = null;
+var OKF_DIR_LABELS = { concepts: "Concepts", workflows: "Workflow patterns", course: "Course", project: "This project", "": "Top level" };
+var OKF_TRUST = {
+  "unverified": ["\u26AA", "unverified – nobody has confirmed it yet"],
+  "machine-confirmed": ["\uD83D\uDD35", "machine-confirmed"],
+  "human-reviewed": ["\uD83D\uDFE2", "human-reviewed"],
+};
+
+async function loadOkf() {
+  if (!okfData) {
+    try {
+      okfData = await (await fetch("/api/v1/okf")).json();
+    } catch (e) {
+      document.getElementById("okf-list").innerHTML = '<p class="okf-empty">Could not load the knowledge base.</p>';
+      return;
+    }
+  }
+  var head = document.getElementById("okf-head");
+  head.innerHTML = '<div class="okf-title">' + escapeHtml(okfData.title) + "</div>" +
+    '<div class="okf-sub">' + okfData.concepts.length + " concepts \u00B7 OKF " + escapeHtml(okfData.okf_version || "?") +
+    " \u00B7 " + okfData.concepts.reduce(function (n, c) { return n + c.links.length; }, 0) + " links</div>" +
+    '<div class="okf-desc">' + escapeHtml(okfData.description) + "</div>";
+  renderOkfList(document.getElementById("okf-search").value);
+}
+
+function renderOkfList(query) {
+  var list = document.getElementById("okf-list");
+  document.getElementById("okf-detail").hidden = true;
+  list.hidden = false;
+  var q = (query || "").trim().toLowerCase();
+  var concepts = okfData.concepts.filter(function (c) {
+    return !q || (c.title + " " + c.description + " " + c.tags.join(" ") + " " + c.id).toLowerCase().indexOf(q) >= 0;
+  });
+  if (!concepts.length) { list.innerHTML = '<p class="okf-empty">No matching concept.</p>'; return; }
+  list.innerHTML = "";
+  var order = Object.keys(OKF_DIR_LABELS);
+  okfData.directories.slice().sort(function (a, b) {
+    var ia = order.indexOf(a), ib = order.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  }).forEach(function (dir) {
+    var inDir = concepts.filter(function (c) { return c.directory === dir; });
+    if (!inDir.length) return;
+    var h = document.createElement("div");
+    h.className = "okf-section";
+    h.textContent = (OKF_DIR_LABELS[dir] || dir) + " (" + inDir.length + ")";
+    list.appendChild(h);
+    inDir.forEach(function (c) {
+      var row = document.createElement("div");
+      row.className = "okf-row";
+      row.title = c.id;
+      row.innerHTML = '<div class="okf-name">' + escapeHtml(c.title) + ' <span class="okf-type">' + escapeHtml(c.type) + "</span></div>" +
+        '<div class="okf-row-desc">' + escapeHtml(c.description) + "</div>";
+      row.onclick = function () { openOkfConcept(c.id); };
+      list.appendChild(row);
+    });
+  });
+}
+
+async function openOkfConcept(id) {
+  var detail = document.getElementById("okf-detail");
+  var c;
+  try {
+    c = await (await fetch("/api/v1/okf/concept?id=" + encodeURIComponent(id))).json();
+  } catch (e) { return; }
+  if (c.error) return;
+  var trust = OKF_TRUST[c.trust] || ["", c.trust];
+  var chips = function (items) {
+    return items.map(function (x) {
+      return '<button class="okf-chip" data-okf="' + escapeHtml(x.id) + '" title="' + escapeHtml(x.description) + '">' + escapeHtml(x.title) + "</button>";
+    }).join("");
+  };
+  var sources = (c.sources || []).map(function (s) {
+    var label = escapeHtml(s.title || s.resource);
+    var link = /^https?:/.test(s.resource || "") ? '<a href="' + escapeHtml(s.resource) + '" target="_blank" rel="noopener">' + label + "</a>" : label + ' <code>' + escapeHtml(s.resource || "") + "</code>";
+    return "<li>" + (s.id ? "<b>[" + escapeHtml(s.id) + "]</b> " : "") + link + "</li>";
+  }).join("");
+  detail.innerHTML =
+    '<button class="okf-back" onclick="renderOkfList(document.getElementById(\'okf-search\').value)">\u2190 All concepts</button>' +
+    '<div class="okf-d-title">' + escapeHtml(c.title) + "</div>" +
+    '<div class="okf-d-meta"><span class="okf-type">' + escapeHtml(c.type) + '</span> <code>' + escapeHtml(c.id) + "</code></div>" +
+    '<div class="okf-d-meta" title="' + escapeHtml(trust[1]) + '">' + trust[0] + " " + escapeHtml(c.trust) +
+      (c.status !== "stable" ? " \u00B7 " + escapeHtml(c.status) : "") +
+      (c.freshness !== "fresh" ? " \u00B7 \u26A0 " + escapeHtml(c.freshness) : "") +
+      (c.generated && c.generated.at ? " \u00B7 " + escapeHtml(String(c.generated.at).slice(0, 10)) : "") + "</div>" +
+    (c.tags.length ? '<div class="okf-tags">' + c.tags.map(function (t) { return "<span>#" + escapeHtml(t) + "</span>"; }).join("") + "</div>" : "") +
+    '<div class="okf-body markdown-body">' + renderMarkdown(okfFootnotes(c.body)) + "</div>" +
+    (c.links_to.length ? '<div class="okf-section">Links to (' + c.links_to.length + ")</div>" + chips(c.links_to) : "") +
+    (c.linked_from.length ? '<div class="okf-section">Linked from (' + c.linked_from.length + ")</div>" + chips(c.linked_from) : "") +
+    (sources ? '<div class="okf-section">Sources</div><ul class="okf-sources">' + sources + "</ul>" : "");
+  // Links inside the text that point to other concepts open them here.
+  detail.querySelectorAll(".okf-body a[href]").forEach(function (a) {
+    var href = a.getAttribute("href");
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href)) { a.target = "_blank"; a.rel = "noopener"; return; }
+    var target = okfResolve(href, c.id);
+    a.onclick = function (e) {
+      e.preventDefault();
+      if (target) openOkfConcept(target);
+      else if (/\/$|index\.md$/.test(href)) { document.getElementById("okf-search").value = ""; renderOkfList(""); }
+    };
+  });
+  detail.querySelectorAll(".okf-chip").forEach(function (b) { b.onclick = function () { openOkfConcept(b.dataset.okf); }; });
+  document.getElementById("okf-list").hidden = true;
+  detail.hidden = false;
+  detail.scrollTop = 0;
+  document.getElementById("panel-okf").scrollTop = 0;
+}
+
+/** OKF cites sources with Markdown footnotes ([^id] → sources[].id); marked.js has none, so render them here. */
+function okfFootnotes(body) {
+  return body
+    .replace(/^\[\^([^\]]+)\]:\s*(.*)$/gm, function (m, id, text) {
+      return '<div class="okf-fn"><sup>' + escapeHtml(id) + "</sup> " + escapeHtml(text) + "</div>";
+    })
+    .replace(/\[\^([^\]]+)\]/g, function (m, id) { return '<sup class="okf-fnref" title="Source: ' + escapeHtml(id) + '">' + escapeHtml(id) + "</sup>"; });
+}
+
+/** Link target → concept id, with the OKF rules: "/x.md" from the root, else from the file's directory. */
+function okfResolve(href, fromId) {
+  var path = decodeURIComponent(href.split("#")[0]);
+  if (!/\.md$/.test(path)) return null;
+  var parts = (path.charAt(0) === "/" ? [] : fromId.split("/").slice(0, -1));
+  path.replace(/^\//, "").split("/").forEach(function (p) {
+    if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p);
+  });
+  var id = parts.join("/").replace(/\.md$/, "");
+  return okfData && okfData.concepts.some(function (c) { return c.id === id; }) ? id : null;
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+  var input = document.getElementById("okf-search");
+  if (input) input.addEventListener("input", function () { if (okfData) renderOkfList(input.value); });
+});
 
 // ── Artifact listing ────────────────────────────────────────
 
@@ -1078,6 +1217,9 @@ function handleTeamUpdate(data) {
   if (!member && data.spawned) member = findTeamMember(data.agent) || addSpecialist(data);
   if (!member) member = findTeamMember(data.agent);
   if (!member) return;  // e.g. an internal tool of a worker
+  // "starts" (ProgressPlugin) only matters for an agent nothing else has woken up yet –
+  // after a handoff or a worker call the member is already working.
+  if (data.detail === "starts" && (member.state === "working" || member.state === "waiting")) return;
   if (data.call_id) team.calls[data.call_id] = member;
   // A new run of a graph node (not the next event of a run that is still going):
   var newRun = member.state !== "working" && member.state !== "waiting";
@@ -1975,6 +2117,8 @@ function closeSessionHistory() {
 }
 
 function renderSessionHistory(sessions) {
+  var seen = {};
+  sessions = sessions.filter(function (x) { return !seen[x.session_id] && (seen[x.session_id] = true); });
   var openIds = tabState.tabs.map(function (t) { return t.session_id; });
   var open = sessions.filter(function (x) { return openIds.indexOf(x.session_id) >= 0; });
   // Closed conversations without any message of yours are not listed.
@@ -2024,12 +2168,22 @@ function addHistorySection(title, hint, list) {
   });
 }
 
+/** DELETE one conversation; resolves to an error message, or null if it is gone. */
+async function deleteSessionOnServer(s) {
+  try {
+    var res = await fetch("/api/v1/sessions?agent_id=" + encodeURIComponent(s.agent_id) +
+      "&session_id=" + encodeURIComponent(s.session_id), { method: "DELETE" });
+    var body = await res.json().catch(function () { return {}; });
+    return res.ok && body.status !== "error" ? null : (body.message || "HTTP " + res.status);
+  } catch (e) {
+    return String(e);
+  }
+}
+
 async function deleteClosedSessions(list) {
   if (!confirm("Delete " + list.length + " closed conversations for good?")) return;
-  await Promise.all(list.map(function (s) {
-    return fetch("/api/v1/sessions?agent_id=" + encodeURIComponent(s.agent_id) +
-      "&session_id=" + encodeURIComponent(s.session_id), { method: "DELETE" }).catch(function () {});
-  }));
+  var errors = (await Promise.all(list.map(deleteSessionOnServer))).filter(Boolean);
+  if (errors.length) alert(errors.length + " of " + list.length + " conversations could not be deleted:\n" + errors[0]);
   sessionHistoryEl.hidden = true;
   toggleSessionHistory();
 }
@@ -2037,13 +2191,9 @@ async function deleteClosedSessions(list) {
 async function deleteSession(s) {
   if (isRunning && s.session_id === tabState.active) { flashTabs(); return; }
   if (!confirm("Delete this conversation for good?")) return;
-  try {
-    await fetch("/api/v1/sessions?agent_id=" + encodeURIComponent(s.agent_id) +
-      "&session_id=" + encodeURIComponent(s.session_id), { method: "DELETE" });
-  } catch (e) {
-    console.error("Failed to delete session:", e);
-  }
-  if (tabState.tabs.some(function (t) { return t.session_id === s.session_id; })) closeTab(s.session_id);
+  var error = await deleteSessionOnServer(s);
+  if (error) alert("Could not delete the conversation:\n" + error);
+  else if (tabState.tabs.some(function (t) { return t.session_id === s.session_id; })) closeTab(s.session_id);
   sessionHistoryEl.hidden = true;
   toggleSessionHistory();
 }

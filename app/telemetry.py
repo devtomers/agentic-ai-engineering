@@ -11,6 +11,18 @@ over OTLP to ``telemetry.googleapis.com`` (the replacement for the deprecated
 ``roles/cloudtrace.agent`` (or ``roles/telemetry.tracesWriter``) on the
 runtime service account.
 
+Traces:
+- Every chat request (a message or an approval answer) is its **own trace**, rooted
+  in a ``chat <agent>`` span (see ``chat_request_span``), with the ADK spans below
+  it. Without this, everything a browser tab does would land in one long trace –
+  the WebSocket connection's. The WebSocket span is kept as a link.
+- Sampling ignores a "not sampled" decision from Cloud Run's front end
+  (``traceparent`` with flag 00, which Cloud Run sends for most requests);
+  otherwise almost nothing would be recorded in the cloud. The ratio
+  ``OTEL_TRACES_SAMPLER_RATIO`` applies instead; the trace id is kept, so logs and
+  request logs still link to the trace.
+- Health checks and the per-frame WebSocket send/receive spans are not traced.
+
 Behaviour:
 - On Cloud Run (``K_SERVICE`` set) — enabled by default, exports to Cloud Trace.
 - Locally — disabled unless ``OTEL_ENABLED=true``.
@@ -20,6 +32,8 @@ Behaviour:
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import structlog
 from fastapi import FastAPI
@@ -60,7 +74,7 @@ def configure_telemetry(app: FastAPI) -> None:
         from opentelemetry.instrumentation.requests import RequestsInstrumentor
         from opentelemetry.sdk.resources import SERVICE_NAME, Resource
         from opentelemetry.sdk.trace import TracerProvider
-        from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON, ParentBased, TraceIdRatioBased
     except ImportError as exc:
         logger.warning("telemetry.import_failed", error=str(exc))
         return
@@ -88,13 +102,22 @@ def configure_telemetry(app: FastAPI) -> None:
         resource=Resource.create(
             {SERVICE_NAME: service_name, "gcp.project_id": GOOGLE_CLOUD_PROJECT}
         ),
-        sampler=ParentBased(TraceIdRatioBased(sample_ratio)),
+        # Cloud Run's front end sends a traceparent marked "not sampled" – don't follow it.
+        sampler=ParentBased(
+            root=TraceIdRatioBased(sample_ratio),
+            remote_parent_sampled=ALWAYS_ON,
+            remote_parent_not_sampled=TraceIdRatioBased(sample_ratio),
+        ),
     )
     for processor in hooks.span_processors:
         provider.add_span_processor(processor)
     trace.set_tracer_provider(provider)
 
-    FastAPIInstrumentor.instrument_app(app)
+    FastAPIInstrumentor.instrument_app(
+        app,
+        excluded_urls="health",  # Cloud Run / Docker health checks
+        exclude_spans=["send", "receive"],  # one span per WebSocket frame is noise
+    )
     HTTPXClientInstrumentor().instrument()
     RequestsInstrumentor().instrument()
 
@@ -106,3 +129,24 @@ def configure_telemetry(app: FastAPI) -> None:
         service=service_name,
         sample_ratio=sample_ratio,
     )
+
+
+@contextmanager
+def chat_request_span(name: str, attributes: dict | None = None) -> Iterator[None]:
+    """Run one chat request in its own trace, linked to the WebSocket connection's span.
+
+    A no-op tracer is used when telemetry is off, so this is always safe to call.
+    """
+    from opentelemetry import context, trace
+
+    current = trace.get_current_span().get_span_context()
+    links = [trace.Link(current)] if current.is_valid else []
+    tracer = trace.get_tracer("app.chat")
+    with tracer.start_as_current_span(
+        name,
+        context=context.Context(),  # a new trace, not a child of the WebSocket span
+        kind=trace.SpanKind.SERVER,
+        links=links,
+        attributes={k: v for k, v in (attributes or {}).items() if v is not None},
+    ):
+        yield

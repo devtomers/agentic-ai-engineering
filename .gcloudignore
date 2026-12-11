@@ -1,0 +1,8 @@
+# Files that `gcloud builds submit` uploads to Cloud Build: everything git tracks,
+# plus the course part of the OKF knowledge base, which is kept out of git.
+.gcloudignore
+.git
+#!include:.gitignore
+!app/knowledge/okf/concepts/**
+!app/knowledge/okf/workflows/**
+!app/knowledge/okf/course/**

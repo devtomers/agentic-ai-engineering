@@ -212,3 +212,13 @@ __marimo__/
 
 # Local chat sessions (SESSION_BACKEND=SQLITE)
 data/
+
+# ADK web / adk eval: local sessions and eval history
+.adk/
+
+# OKF knowledge base: the course part (concepts, workflow patterns, course organisation)
+# is written from the course material and stays out of the public repository.
+# It is still built into the image (see .gcloudignore). The project/ part is public.
+app/knowledge/okf/concepts/**
+app/knowledge/okf/workflows/**
+app/knowledge/okf/course/**

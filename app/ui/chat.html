@@ -20,6 +20,7 @@
     <div class="session-info">
       <span id="session-id"></span>
       <button id="topology-btn" onclick="showTopology()" title="The real agent tree of the selected agent or team">&#128506; Topology</button>
+      <a id="manual-btn" href="/manual" target="_blank" rel="noopener" title="Manual: every function of this app">&#10067; Manual</a>
       <button id="new-session-btn" onclick="newSessionTab()" title="Start a new conversation with this agent (the current one stays in its tab)">New Session</button>
     </div>
   </header>
@@ -46,6 +47,9 @@
         </button>
         <button class="sidebar-nav-btn" data-tab="rag" id="rag-tab-btn" onclick="switchSidebarTab('rag')" title="RAG Documents">
           <span class="nav-icon">🗂️</span><span class="nav-label">RAG Docs</span>
+        </button>
+        <button class="sidebar-nav-btn" data-tab="okf" id="okf-tab-btn" onclick="switchSidebarTab('okf')" title="Knowledge base in the Open Knowledge Format (OKF)">
+          <span class="nav-icon">📖</span><span class="nav-label">Knowledge (OKF)</span>
         </button>
         <button class="sidebar-nav-btn" data-tab="team" id="team-tab-btn" onclick="switchSidebarTab('team')" style="display:none" title="Settings of the selected team or agent">
           <span class="nav-icon">🎛️</span><span class="nav-label">Settings</span>
@@ -105,6 +109,12 @@
         <div id="rag-file-list" class="rag-file-list">
           <p class="rag-empty">No documents yet.</p>
         </div>
+      </div>
+      <div class="sidebar-panel" id="panel-okf" style="display:none">
+        <div class="okf-head" id="okf-head"></div>
+        <input type="search" id="okf-search" class="okf-search" placeholder="Search concepts…" autocomplete="off" />
+        <div id="okf-list" class="okf-list"><p class="okf-empty">Loading…</p></div>
+        <div id="okf-detail" class="okf-detail" hidden></div>
       </div>
       <div class="sidebar-panel" id="panel-team" style="display:none">
         <div class="current-agent-badge" id="team-agent-badge"></div>

@@ -217,6 +217,9 @@ def team_members(root: BaseAgent) -> list[dict]:
 _TOOL_NOTES = {
     "google_search": "Google Search (built-in grounding)",
     "search_course_documents": "RAG over the course documents",
+    "okf_search": "searches the OKF knowledge base (keywords)",
+    "okf_read": "opens one OKF concept with its links",
+    "okf_browse": "lists an OKF directory (index.md)",
     "load_artifacts": "reads uploaded files",
     "preload_memory": "loads Memory Bank facts",
     "load_memory": "searches Memory Bank",
