@@ -29,18 +29,20 @@ from app.agent_repo.team_structure import graph_edges, team_members
 from app.agent_repo.tutor_agent import tutor_agent
 
 # Optional UI capability flags an entry may set to True.
-_UI_FLAGS = ("has_upload", "has_artifacts", "has_memory", "has_rag")
+_UI_FLAGS = ("has_upload", "has_artifacts", "has_rag")
 
 
 AGENT_REGISTRY: dict[str, dict] = {
     # ── Single agents ────────────────────────────────────────────────────
     "greeting_agent": {
+        "memory_write": True,
         "agent": greeting_agent,
         "label": "Welcome",
         "description": "Welcomes you, helps with the setup and answers from the course documents.",
         "icon": "👋",
     },
     "summarizer_agent": {
+        "memory_write": True,
         "agent": summarizer_agent,
         "label": "Summarizer",
         "description": "Summarizes texts and uploaded documents.",
@@ -49,12 +51,14 @@ AGENT_REGISTRY: dict[str, dict] = {
         "has_artifacts": True,
     },
     "researcher_agent": {
+        "memory_write": True,
         "agent": researcher_agent,
         "label": "Researcher",
         "description": "Researches current information on the web, with sources.",
         "icon": "🔎",
     },
     "course_expert_agent": {
+        "memory_write": True,
         "agent": course_expert_agent,
         "label": "Course Expert",
         "description": "Answers only from the course documents (RAG).",
@@ -62,12 +66,12 @@ AGENT_REGISTRY: dict[str, dict] = {
         "has_rag": True,
     },
     "tutor_agent": {
+        "memory_write": True,
         "agent": tutor_agent,
         "label": "Tutor",
         "description": "Quizzes you and remembers your learning progress.",
         "icon": "🧑‍🏫",
         "has_upload": True,
-        "has_memory": True,
     },
     # ── External agents (A2A) ────────────────────────────────────────────
     "fact_checker_agent": {
@@ -113,6 +117,7 @@ AGENT_REGISTRY: dict[str, dict] = {
         "level": 3,
     },
     "study_team": {
+        "memory_write": True,
         "agent": study_team,
         "label": "Study Team",
         "description": "Level 2 · dynamic routing: a coordinator hands you to the right expert.",
@@ -123,6 +128,7 @@ AGENT_REGISTRY: dict[str, dict] = {
         "team_controls": ["external"],
     },
     "orchestrator_agent": {
+        "memory_write": True,
         "agent": orchestrator_agent,
         "label": "Orchestrator",
         "description": "Level 3+4 · plans, delegates in parallel and can create new specialists.",
@@ -133,6 +139,7 @@ AGENT_REGISTRY: dict[str, dict] = {
         "team_controls": ["worker_calls", "spawn", "external"],
     },
     "peer_team": {
+        "memory_write": True,
         "agent": peer_team,
         "label": "Peer Team",
         "description": "Level 5 · self-organizing: peers decide among themselves who continues.",
@@ -145,6 +152,11 @@ AGENT_REGISTRY: dict[str, dict] = {
 }
 
 
+def writes_memory(agent: BaseAgent) -> bool:
+    """Does this root agent save the conversation to the shared memory (``memory_write``)?"""
+    return any(e["agent"] is agent and e.get("memory_write") for e in AGENT_REGISTRY.values())
+
+
 def get_agent(agent_id: str) -> BaseAgent:
     """Look up an agent by ID. Raises KeyError if not found."""
     entry = AGENT_REGISTRY[agent_id]
@@ -154,7 +166,7 @@ def get_agent(agent_id: str) -> BaseAgent:
 def list_agents() -> list[dict]:
     """Return metadata for all registered agents (for the UI).
 
-    Optional fields: the flags ``has_upload``, ``has_artifacts``, ``has_memory`` and
+    Optional fields: ``memory_write`` (saves to the shared memory), the flags ``has_upload``, ``has_artifacts`` and
     ``has_rag`` (show the upload button / panels), ``level`` (1-5) and
     ``team_controls`` (which controls the Team panel shows), ``external`` (talks to an
     external A2A agent) and, for teams and external agents, ``members``
@@ -170,6 +182,7 @@ def list_agents() -> list[dict]:
             "intro": INTROS.get(agent_id, ""),   # fixed text, shown without an LLM call
             **{flag: True for flag in _UI_FLAGS if meta.get(flag)},
         }
+        entry["memory_write"] = bool(meta.get("memory_write"))  # saves to the shared memory
         for key in ("level", "team_controls", "external"):
             if key in meta:
                 entry[key] = meta[key]

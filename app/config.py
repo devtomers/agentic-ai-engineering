@@ -138,6 +138,8 @@ AGENT_ENGINE_ID: str = os.getenv("AGENT_ENGINE_ID", "")
 
 # Region for Agent Runtime (Sessions + Memory Bank). Defaults to GOOGLE_CLOUD_LOCATION.
 MEMORY_BANK_LOCATION: str = os.getenv("MEMORY_BANK_LOCATION", GOOGLE_CLOUD_LOCATION)
+# One shared memory for all agents: Memory Bank scope app_name (instead of one per agent).
+MEMORY_SCOPE: str = os.getenv("MEMORY_SCOPE", "agentic_ai_engineering")
 
 # Session backend – where chat sessions are stored:
 #   "VERTEX"    VertexAiSessionService (Agent Runtime; persistent, default on Cloud Run)

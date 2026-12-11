@@ -1,7 +1,7 @@
 """Summarizer agent – summarizes pasted texts and uploaded documents."""
 
 from google.adk.agents import LlmAgent
-from google.adk.tools import load_artifacts
+from google.adk.tools import load_artifacts, preload_memory
 from google.adk.tools.google_search_tool import GoogleSearchTool
 
 from app.agent_repo.models import default_model
@@ -32,4 +32,5 @@ def create_summarizer_agent(
     )
 
 
-summarizer_agent = create_summarizer_agent()
+# The standalone agent talks to you directly, so it reads the shared memory.
+summarizer_agent = create_summarizer_agent(extra_tools=[preload_memory])

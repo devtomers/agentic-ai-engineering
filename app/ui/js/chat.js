@@ -117,9 +117,87 @@ function renderAgentSection(listEl, title, subtitle, list) {
       '<div class="agent-info">' +
         '<div class="agent-label">' + escapeHtml(label) + levelChip + "</div>" +
         '<div class="agent-desc">' + escapeHtml(match ? match[2] : agent.description) + "</div>" +
-      "</div>";
+      "</div>" +
+      '<div class="agent-actions">' +
+        '<button class="agent-new" title="New conversation with ' + escapeHtml(label) + '">+</button>' +
+        '<button class="agent-sessions" title="Open conversations" hidden></button>' +
+      "</div>" +
+      '<div class="agent-dropdown" hidden></div>';
     li.onclick = function () { selectAgent(agent.id); };
+    li.querySelector(".agent-new").onclick = function (e) {
+      e.stopPropagation();
+      sidebar.classList.remove("open");
+      overlay.classList.remove("visible");
+      openTab(agent.id, null);
+    };
+    li.querySelector(".agent-sessions").onclick = function (e) {
+      e.stopPropagation();
+      openDropdownAgent = openDropdownAgent === agent.id ? null : agent.id;
+      updateAgentSessions();
+    };
+    li.querySelector(".agent-dropdown").onclick = function (e) { e.stopPropagation(); };
     listEl.appendChild(li);
+  });
+  updateAgentSessions();
+}
+
+// ── Per agent: its open conversations (tabs) in a dropdown ──────────────
+var openDropdownAgent = null;  // agent whose dropdown is open
+// A click anywhere else closes it (clicks inside the dropdown / on its button stop propagation).
+document.addEventListener("click", function () {
+  if (openDropdownAgent) { openDropdownAgent = null; updateAgentSessions(); }
+});
+
+function ago(ts) {
+  if (!ts) return "";
+  var s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return new Date(ts).toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+/** Counter + dropdown on every agent / team in the sidebar, from the open tabs. */
+function updateAgentSessions() {
+  document.querySelectorAll(".agent-list li[data-agent-id]").forEach(function (li) {
+    var agentId = li.dataset.agentId;
+    var tabs = (typeof tabState !== "undefined" ? tabState.tabs : []).filter(function (t) { return t.agent_id === agentId; })
+      .sort(function (a, b) { return (b.used || 0) - (a.used || 0); });
+    var btn = li.querySelector(".agent-sessions"), dd = li.querySelector(".agent-dropdown");
+    var open = openDropdownAgent === agentId && tabs.length > 0;
+    btn.hidden = !tabs.length;
+    btn.textContent = tabs.length + (open ? " \u25B4" : " \u25BE");
+    btn.title = tabs.length + (tabs.length === 1 ? " open conversation" : " open conversations") + " \u2013 click to switch";
+    btn.classList.toggle("open", open);
+    li.classList.toggle("dropdown-open", open);
+    dd.hidden = !open;
+    if (!open) { dd.innerHTML = ""; return; }
+    dd.innerHTML = "";
+    tabs.forEach(function (tab) {
+      var row = document.createElement("div");
+      row.className = "agent-dd-item" + (tab.session_id === tabState.active ? " active" : "");
+      row.title = tab.title || "New conversation";
+      row.innerHTML =
+        '<span class="agent-dd-title">' + escapeHtml(tab.title || "New conversation") + "</span>" +
+        '<span class="agent-dd-time">' + (tab.session_id === tabState.active ? "open now" : ago(tab.used)) + "</span>" +
+        '<button class="agent-dd-close" title="Close (the conversation is kept, see \uD83D\uDD52)">&times;</button>';
+      row.onclick = function () {
+        openDropdownAgent = null;
+        sidebar.classList.remove("open");
+        overlay.classList.remove("visible");
+        if (tab.session_id !== tabState.active) openTab(tab.agent_id, tab.session_id);
+      };
+      row.querySelector(".agent-dd-close").onclick = function (e) {
+        e.stopPropagation();
+        closeTab(tab.session_id);
+      };
+      dd.appendChild(row);
+    });
+    var add = document.createElement("div");
+    add.className = "agent-dd-item agent-dd-new";
+    add.textContent = "+ New conversation";
+    add.onclick = function () { openDropdownAgent = null; openTab(agentId, null); };
+    dd.appendChild(add);
   });
 }
 
@@ -141,12 +219,8 @@ function highlightAgent(agentId) {
   // Artifacts and Team are always available (they may just be empty for this agent).
   artifactsTabBtn.style.display = "";
 
-  // Show / hide Memory tab based on agent capabilities
-  if (agentMeta && agentMeta.has_memory) {
-    memoryTabBtn.style.display = "";
-  } else {
-    memoryTabBtn.style.display = "none";
-  }
+  // Memory: one shared memory of the user – available for every agent.
+  memoryTabBtn.style.display = "";
 
   // RAG Documents: one shared corpus – available for every agent.
   ragTabBtn.style.display = "";
@@ -1777,6 +1851,7 @@ function tabLabel(tab) {
 }
 
 function renderTabs() {
+  updateAgentSessions();
   tabsScrollEl.innerHTML = "";
   document.getElementById("tab-close-others").hidden = tabState.tabs.length < 2;
   tabState.tabs.forEach(function (tab) {

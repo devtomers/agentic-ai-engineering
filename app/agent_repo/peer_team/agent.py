@@ -18,6 +18,8 @@ from app.agent_repo.peer_team.prompt import ENTRY_INSTRUCTION, PEER_PROTOCOL
 from app.agent_repo.report_agent import create_critic_agent, create_writer_agent
 from app.agent_repo.researcher_agent import create_researcher_agent
 from app.agent_repo.summarizer_agent import create_summarizer_agent
+from google.adk.tools import preload_memory
+
 from app.agent_repo.tools import post_note, read_board
 from app.agent_repo.tools.blackboard import reset_board_on_new_request
 
@@ -35,12 +37,15 @@ peer_team = LlmAgent(
     description="Self-organizing team: peers decide among themselves who continues.",
     instruction=ENTRY_INSTRUCTION,
     before_agent_callback=reset_board_on_new_request,
+    # Every peer may give you the final answer, so they read the shared memory – except the
+    # fact checker, which sends text to an external agent (KARP).
+    tools=[preload_memory],
     sub_agents=[
-        create_researcher_agent("researcher", extra_tools=[post_note, read_board], **_peer),
-        create_course_expert_agent("course_expert", extra_tools=[post_note, read_board], **_peer),
-        create_summarizer_agent("summarizer", extra_tools=[post_note, read_board], **_peer),
-        create_writer_agent("writer", tools=[post_note, read_board], **_peer),
-        create_critic_agent("critic", tools=[post_note, read_board], **_peer),
+        create_researcher_agent("researcher", extra_tools=[post_note, read_board, preload_memory], **_peer),
+        create_course_expert_agent("course_expert", extra_tools=[post_note, read_board, preload_memory], **_peer),
+        create_summarizer_agent("summarizer", extra_tools=[post_note, read_board, preload_memory], **_peer),
+        create_writer_agent("writer", tools=[post_note, read_board, preload_memory], **_peer),
+        create_critic_agent("critic", tools=[post_note, read_board, preload_memory], **_peer),
         create_fact_checker_agent("fact_checker", extra_tools=[post_note, read_board], **_peer),
     ],
 )

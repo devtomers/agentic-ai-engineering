@@ -1,6 +1,7 @@
 """Course expert agent – answers from the course documents (RAG Engine)."""
 
 from google.adk.agents import LlmAgent
+from google.adk.tools import preload_memory
 
 from app.agent_repo.course_expert_agent.prompt import COURSE_EXPERT_INSTRUCTION
 from app.agent_repo.models import default_model
@@ -23,4 +24,5 @@ def create_course_expert_agent(
     )
 
 
-course_expert_agent = create_course_expert_agent()
+# The standalone agent talks to you directly, so it reads the shared memory.
+course_expert_agent = create_course_expert_agent(extra_tools=[preload_memory])

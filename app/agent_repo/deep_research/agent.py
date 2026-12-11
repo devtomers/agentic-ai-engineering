@@ -21,6 +21,7 @@ import json
 
 from google.adk import Context, Workflow
 from google.adk.agents import LlmAgent
+from google.adk.tools import preload_memory
 from google.adk.workflow import node
 from pydantic import BaseModel, Field
 
@@ -84,8 +85,11 @@ synthesizer = LlmAgent(
         "from the lecture's course documents, the others from the web. Write one clear, "
         "well-structured answer in Markdown with a short summary first. Where the course documents "
         "say something, make clear what the lecture says and what the web adds. End with a "
-        "'Sources' section. Use only the answers. Write in the language of the request."
+        "'Sources' section. Use only the answers. Write in the language of the request. "
+        "If memory tells you something about the user (level, interests), fit the answer to it."
     ),
+    # The shared memory of the user – the final answer fits their level.
+    tools=[preload_memory],
 )
 
 CHILD_NODES = [planner, researcher, course_researcher, gap_checker, synthesizer]

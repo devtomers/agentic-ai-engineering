@@ -12,6 +12,7 @@ off / ask (approve each) / auto, max specialists per request, allowed tools.
 import re
 
 from google.adk.agents import LlmAgent
+from google.adk.tools import preload_memory
 from google.adk.tools import AgentTool, ToolContext, load_artifacts
 from google.adk.tools.google_search_tool import GoogleSearchTool
 
@@ -101,9 +102,14 @@ orchestrator_agent = LlmAgent(
     name="orchestrator",
     model=default_model(),
     description="Plans multi-step tasks, delegates to workers in parallel and can create new specialists.",
-    instruction=ORCHESTRATOR_INSTRUCTION,
+    instruction=ORCHESTRATOR_INSTRUCTION + (
+        "\nYou may know facts about the user from memory (past conversations). Use them to fit "
+        "your answer to the user, but never pass personal facts about the user to ask_karp – "
+        "that is an external service of another organisation."
+    ),
     # ask_karp: an external agent (A2A); gated by the user's external-agent controls.
-    tools=[record_plan, *_worker_tools, spawn_specialist, ask_karp],
+    # preload_memory: the shared memory of the user (only the lead – workers get tasks).
+    tools=[preload_memory, record_plan, *_worker_tools, spawn_specialist, ask_karp],
     # Level 3 guardrail: cap worker calls (spawning counts as a worker call too).
     before_tool_callback=tc.make_worker_call_limiter({w.name for w in _workers} | {"spawn_specialist"}),
 )

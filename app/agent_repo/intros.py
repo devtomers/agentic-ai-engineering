@@ -19,6 +19,8 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 
 **How I'm organized:** one agent (`LlmAgent`) with one tool, `search_course_documents` (RAG).
 
+🧠 **Memory:** I read your shared memory (what the agents know about you) and add what I learn.
+
 *Try:* "What does the lecture say about graph-based workflows?\"""",
 
     "summarizer_agent": """\
@@ -30,6 +32,8 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 
 **How I'm organized:** one agent with two tools: `load_artifacts` (reads your uploads) and `google_search`.
 
+🧠 **Memory:** I read your shared memory and add what I learn about you.
+
 *Try:* upload a document and write "Summarize it in 5 bullet points".""",
 
     "researcher_agent": """\
@@ -39,6 +43,8 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 
 **How I'm organized:** one agent with the built-in `google_search` tool (Gemini grounding).
 
+🧠 **Memory:** I read your shared memory and add what I learn about you.
+
 *Try:* "What's new in Google ADK 2?\"""",
 
     "course_expert_agent": """\
@@ -47,6 +53,8 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 **What I can do:** answer questions **only** from the course documents, and cite the document. If they don't cover a question, I say so instead of guessing.
 
 **How I'm organized:** one agent with `search_course_documents`, which searches the Vertex AI RAG Engine corpus. You can add documents in **🗂️ RAG Docs**.
+
+🧠 **Memory:** I read your shared memory and add what I learn about you.
 
 *Try:* "Which workflow types does the lecture distinguish?\"""",
 
@@ -58,7 +66,9 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 - Explain what you got wrong.
 - **Remember your progress** across conversations (Memory Bank), so I can repeat your weak topics.
 
-**How I'm organized:** one agent with `preload_memory` (loads what I remember about you), `search_course_documents` and `load_artifacts`. After each answer, a callback saves the conversation to memory.
+**How I'm organized:** one agent with `preload_memory` (loads what I remember about you), `search_course_documents` and `load_artifacts`. After each answer, the app saves new facts to memory.
+
+🧠 **Memory:** the memory is shared – the other agents also know your weak topics.
 
 *Try:* "Quiz me on multi-agent workflows – 3 questions.\"""",
 
@@ -69,6 +79,8 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 **What I can do:** have a claim checked by KARP, an agent run by SoulDriver (Australia). KARP asks GPT, Gemini, Grok and Claude and returns their verdicts.
 
 **How I'm organized:** a local agent with the tool `ask_karp`, which talks to KARP over the **A2A protocol**. Your claim leaves this app, so **🎛️ Settings** decides whether I may call it (off / ask me / auto).
+
+🧠 **Memory:** none – nothing the agents know about you is sent to KARP.
 
 *Try:* "Check: The Eiffel Tower is 330 m tall.\"""",
 
@@ -83,6 +95,8 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 2. **Write ⇄ review** (`LoopAgent`, max. 3 rounds): the writer drafts, the critic reviews and ends the loop when the draft is good.
 3. **Publish:** a code step (no LLM) renders the PDF.
 
+🧠 **Memory:** not used – a fixed workflow works on the topic only.
+
 *Send a topic*, e.g. "Multi-agent systems in Google ADK".""",
 
     "report_graph": """\
@@ -93,6 +107,8 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 **How it's organized** (nodes and edges of a `Workflow`):
 `prepare_topic` → **web research** ∥ **course research** → `JoinNode` → writer → critic → **review gate**.
 The review gate is a conditional route: *approved* → `publish_pdf`, *revise* → back to the writer (max. 3 rounds).
+
+🧠 **Memory:** not used – the graph works on the topic only.
 
 *Send a topic*, e.g. "A2A protocol – what it is and when to use it".""",
 
@@ -107,6 +123,8 @@ The review gate is a conditional route: *approved* → `publish_pdf`, *revise* �
 
 The call leaves the app, so **🎛️ Settings › External agents** decides whether it may happen.
 
+🧠 **Memory:** not used – nothing about you goes to the Summary Critic.
+
 *Paste a text or upload a document.*""",
 
     "deep_research": """\
@@ -120,6 +138,8 @@ The call leaves the app, so **🎛️ Settings › External agents** decides whe
 3. **Gap check** (max. 2 extra rounds): if something is missing, more researchers run.
 4. **Synthesizer** writes the final answer.
 
+🧠 **Memory:** the synthesizer reads your shared memory to fit the answer to you; nothing is saved.
+
 *Send a research question*, e.g. "Graph-based vs. dynamic workflows – when to use which?\"""",
 
     "study_team": """\
@@ -130,6 +150,8 @@ The call leaves the app, so **🎛️ Settings › External agents** decides whe
 **How it's organized:** a **coordinator** reads your request and hands you (`transfer_to_agent`) to the right member:
 📝 Summarizer · 🔎 Researcher · 📚 Course Expert · 🧑‍🏫 Tutor · 🌐 Fact Checker (asks KARP via A2A) · 📄 Report Writer.
 A member hands you back to the coordinator when your question is outside its expertise. Members cannot hand over to each other.
+
+🧠 **Memory:** the coordinator and the members read your shared memory (not the fact checker); the team adds what it learns about you.
 
 *Try:* "Quiz me on A2A" or "Write a report on RAG".""",
 
@@ -144,6 +166,8 @@ A member hands you back to the coordinator when your question is outside its exp
 
 **🎛️ Settings** limit worker calls and new specialists (and may ask you first).
 
+🧠 **Memory:** the orchestrator reads your shared memory (and never passes it to KARP); the team adds what it learns about you.
+
 *Try:* "Compare what the lecture and the web say about agent memory, then have it reviewed.\"""",
 
     "peer_team": """\
@@ -155,6 +179,8 @@ A member hands you back to the coordinator when your question is outside its exp
 An entry agent only picks who starts. After that, each peer decides who continues or gives the final answer.
 
 **🎛️ Settings** limit the handoffs (and can ask you before each one).
+
+🧠 **Memory:** the entry agent and the peers read your shared memory (not the fact checker); the team adds what it learns about you.
 
 *Try:* "Course expert: what does the lecture say about A2A? Then the writer makes 3 sentences of it.\"""",
 }

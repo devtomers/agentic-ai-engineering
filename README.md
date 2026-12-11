@@ -292,7 +292,8 @@ When you open the chat, the **greeting agent** welcomes you. It is the default a
 
 Every conversation is its own ADK session, and **nothing is deleted when you switch**:
 
-- **Tabs** above the chat: one tab per conversation. **+** or **New Session** starts a new conversation with the current agent.
+- **Tabs** above the chat: one tab per conversation. **New Session** starts a new conversation with the current agent.
+- **Every agent and team in the sidebar** has a **+** (new conversation with exactly this agent) and, as soon as it has open tabs, a counter such as **2 ▾**. Click the counter for a dropdown with its open conversations – title, *open now* / *5 min ago*, × to close – and **+ New conversation**; click a conversation to switch to it. A click elsewhere closes the dropdown.
 - **Clicking an agent or team** in the sidebar (🤖 Agents / 👥 Teams) goes to its open tab – or, if it has none, **resumes its last conversation** (only an agent you never used starts a new one).
 - **Closing:** **×** closes a tab, **Close others** closes all tabs except the active one. Closing only *hides* the conversation – it stays on the server and can be reopened. A conversation in which you never wrote anything is deleted when you close it.
 - **🕘 All conversations** has two lists: **Open tabs** and **Closed – kept on the server**. Click a conversation to reopen it, 🗑 deletes one for good, **Delete all closed conversations** cleans up in one go.
@@ -355,7 +356,21 @@ While it is off, the course document search does not work.
 
 The app uploads files directly into the corpus (`rag.upload_file`). *Import from another gs:// path* (under the upload area) uses a GCS import instead; that one needs the **Cloud Resource Manager API** (see 2.5), otherwise it reports a misleading *"Bucket … does not belong to project …"*.
 
-### 6.4 Run with Docker
+### 6.4 Memory: one shared memory of you
+
+The agents remember facts about you across conversations – your level, preferences, weak topics, plans – in **Vertex AI Memory Bank** (the Agent Runtime `agentic-ai-engineering-memory`). There is **one shared memory** for all agents: what you tell the Researcher, the Course Expert also knows.
+
+| | Agents | How |
+|---|---|---|
+| **Read** | Welcome, Summarizer, Researcher, Course Expert, Tutor · Study Team coordinator + summarizer, researcher, course expert, tutor · Orchestrator (lead) · Peer Team entry + all peers except the fact checker · Deep Research synthesizer | `preload_memory` – before each model call, the memories that match your message are added to the request |
+| **Write** | the apps you talk to directly: the five single agents, Study Team, Orchestrator, Peer Team (`memory_write` in `agent_registry.py`) | `MemoryWriterPlugin` (`app/context/memory/memory_plugin.py`) sends the messages of each request to Memory Bank, which extracts the facts in the background – the answer is not delayed |
+| **Neither** | Report Writer, Report Graph, Summarize + Evaluate, Deep Research planner / researchers / gap check, workers and pipeline steps, 🌐 KARP Fact-Checker | workflow steps work on the task only; agents that call **external** services (KARP, Summary Critic) never see your memory. The Orchestrator reads it but is told never to pass personal facts to KARP |
+
+**How it is shared:** ADK files memories per app (`tutor_agent_app`, `study_team_app` …). `SharedMemoryBankService` (`app/context/memory/memory_bank_handler.py`) replaces that with one scope, `MEMORY_SCOPE` (default `agentic_ai_engineering`), for reading and writing. **🧠 Memory** in the sidebar (available for every agent) lists the facts. Each agent's introduction says how it uses memory.
+
+**Cost:** reading is a similarity search per model call (a few lines of extra context); writing is one Memory Bank extraction per request of the apps above.
+
+### 6.5 Run with Docker
 
 The app and its own A2A agent (the **Summary Critic**, see 9.7) run as two containers:
 
@@ -452,7 +467,7 @@ Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) an
 | 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | The model *creates* new specialists |
 | 5 | 🤝 **Peer Team** | Peers transfer to each other, shared board in session state | The peers decide among themselves – no boss |
 
-The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🗂️ RAG Docs** (the shared course documents), **🎛️ Settings** (the controls of the selected team or agent) and – for the agents that use it – Memory.
+The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🗂️ RAG Docs** (the shared course documents), **🧠 Memory** (what the agents remember about you – shared) and **🎛️ Settings** (the controls of the selected team or agent).
 
 | Agent | Sidebar | Team at work panel | 🎛️ Settings |
 |---|---|---|---|

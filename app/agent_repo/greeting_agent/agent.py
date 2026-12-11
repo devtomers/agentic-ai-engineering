@@ -1,6 +1,7 @@
 """Greeting agent – welcomes students and helps them get started."""
 
 from google.adk.agents import LlmAgent
+from google.adk.tools import preload_memory
 
 from app.agent_repo.greeting_agent.prompt import GREETING_AGENT_INSTRUCTION
 from app.agent_repo.models import default_model
@@ -11,5 +12,6 @@ greeting_agent = LlmAgent(
     model=default_model(),
     description="Teaching assistant: welcomes students, helps with setup and answers from the course documents.",
     instruction=GREETING_AGENT_INSTRUCTION,
-    tools=[search_course_documents],
+    # preload_memory: what the shared memory knows about the user (name, level, topics …)
+    tools=[preload_memory, search_course_documents],
 )

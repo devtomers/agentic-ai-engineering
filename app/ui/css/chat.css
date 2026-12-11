@@ -588,6 +588,38 @@ header .status .dot.connected { background: #22c55e; }
   background: var(--bg);
 }
 
+/* Per agent: + (new conversation) and its open conversations */
+.agent-list li[data-agent-id] { flex-wrap: wrap; position: relative; }
+.agent-list li .agent-info { flex: 1; min-width: 0; }
+.agent-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; margin: -4px -6px 0 0; }
+.agent-new, .agent-sessions {
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  border-radius: 8px; cursor: pointer; line-height: 1;
+}
+.agent-new { width: 26px; height: 26px; font-size: 1.05rem; opacity: 0.55; transition: opacity 0.15s, background 0.15s; }
+.agent-list li:hover .agent-new, .agent-list li.active .agent-new { opacity: 1; }
+.agent-new:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+.agent-sessions { font-size: 0.7rem; font-weight: 600; padding: 3px 6px; white-space: nowrap; }
+.agent-sessions:hover, .agent-sessions.open { background: var(--primary-light); color: var(--primary-hover); border-color: var(--primary); }
+.agent-dropdown {
+  flex-basis: 100%; margin: 6px -6px -4px 30px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  display: flex; flex-direction: column; gap: 2px; cursor: default;
+}
+.agent-dropdown[hidden] { display: none; }
+.agent-dd-item {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 7px;
+  font-size: 0.78rem; cursor: pointer;
+}
+.agent-dd-item:hover { background: var(--bg); }
+.agent-dd-item.active { background: var(--primary-light); font-weight: 600; }
+.agent-dd-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-dd-time { font-size: 0.68rem; color: var(--muted); white-space: nowrap; font-weight: 400; }
+.agent-dd-close { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 0.95rem; padding: 0 2px; opacity: 0; }
+.agent-dd-item:hover .agent-dd-close { opacity: 0.8; }
+.agent-dd-close:hover { color: var(--error-text); }
+.agent-dd-new { color: var(--primary-hover); font-weight: 600; }
+
 .agent-list li.active {
   background: var(--primary-light);
   box-shadow: inset 3px 0 0 var(--primary);

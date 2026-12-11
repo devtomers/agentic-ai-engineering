@@ -6,6 +6,7 @@ the coordinator, not to each other (hub-and-spoke) – that is the difference to
 """
 
 from google.adk.agents import LlmAgent
+from google.adk.tools import preload_memory
 
 from app.agent_repo.course_expert_agent import create_course_expert_agent
 from app.agent_repo.fact_checker_agent import create_fact_checker_agent
@@ -23,10 +24,13 @@ study_team = LlmAgent(
     model=default_model(),
     description="Coordinator that routes each request to the best study assistant.",
     instruction=COORDINATOR_INSTRUCTION,
+    # Members you talk to read the shared memory; the fact checker (external A2A) and the
+    # report pipeline (workflow) do not.
+    tools=[preload_memory],
     sub_agents=[
-        create_summarizer_agent("summarizer", **_member),
-        create_researcher_agent("researcher", **_member),
-        create_course_expert_agent("course_expert", **_member),
+        create_summarizer_agent("summarizer", extra_tools=[preload_memory], **_member),
+        create_researcher_agent("researcher", extra_tools=[preload_memory], **_member),
+        create_course_expert_agent("course_expert", extra_tools=[preload_memory], **_member),
         create_tutor_agent("tutor", **_member),
         create_fact_checker_agent("fact_checker", **_member),
         create_report_pipeline("report_writer"),

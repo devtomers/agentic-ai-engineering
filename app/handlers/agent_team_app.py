@@ -5,15 +5,19 @@ from google.adk.apps.app import App
 from google.adk.plugins.save_files_as_artifacts_plugin import SaveFilesAsArtifactsPlugin
 
 from app.agent_repo import get_agent
+from app.agent_repo.agent_registry import writes_memory
+from app.context.memory.memory_plugin import MemoryWriterPlugin
 
 
 def create_agent_app(agent: BaseAgent) -> App:
-    """Create an ADK App wrapping the given agent."""
-    return App(
-        name=f"{agent.name}_app",
-        root_agent=agent,
-        plugins=[SaveFilesAsArtifactsPlugin()],
-    )
+    """Create an ADK App wrapping the given agent.
+
+    Agents you talk to directly also save each request to the shared memory.
+    """
+    plugins = [SaveFilesAsArtifactsPlugin()]
+    if writes_memory(agent):
+        plugins.append(MemoryWriterPlugin())
+    return App(name=f"{agent.name}_app", root_agent=agent, plugins=plugins)
 
 
 def app_name_for(agent_id: str) -> str:
