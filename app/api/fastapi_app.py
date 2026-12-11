@@ -6,13 +6,14 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import structlog
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, Response
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app import config
 from app.api.v1.agent_router import agent_router
 from app.api.v1.ws_router import ws_router
+from app.handlers.origin import same_origin
 from app.mcp_server.http import create_mcp_route, mcp_enabled, mcp_lifespan
 from app.telemetry import configure_telemetry
 
@@ -56,6 +57,15 @@ def create_app() -> FastAPI:
 
     # ── OpenTelemetry → Cloud Trace (no-op locally unless OTEL_ENABLED=true) ─
     configure_telemetry(app)
+
+    # ── Changes only from this app's own pages (no cross-site form posts) ──
+    @app.middleware("http")
+    async def refuse_cross_site_writes(request: Request, call_next):
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and not same_origin(
+            request.headers.get("origin"), request.headers.get("host")
+        ):
+            return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+        return await call_next(request)
 
     # ── Mount static assets (CSS, JS, images) ─────────────────────────────
 

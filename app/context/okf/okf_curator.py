@@ -191,7 +191,7 @@ async def _decide(data: dict, agent_label: str) -> CuratorDecision:
     from app.agent_repo.models import default_model
     from app.context.okf import get_bundle
 
-    bundle = get_bundle()
+    bundle = await asyncio.to_thread(get_bundle)  # may read the bucket – not on the event loop
     index = "\n".join(f"{c.id} | {c.title} | {c.meta.get('description', '')}" for c in bundle.concepts.values())
     hits = bundle.search(data["question"] + " " + data["answer"][:400], limit=3)
     related = "\n\n".join(
@@ -210,12 +210,21 @@ async def _decide(data: dict, agent_label: str) -> CuratorDecision:
     return CuratorDecision.model_validate_json(response.text)
 
 
+_curate_lock = asyncio.Lock()  # one decision at a time per instance, so the daily limit holds
+
+
 async def curate(*, data: dict, mode: str, agent_id: str, agent_label: str, session_id: str) -> dict:
     """Decide and write; returns what happened (also published as a notification)."""
     from app.context.okf import okf_editor
     from app.handlers import notifier
 
-    if okf_editor.curator_writes_today() >= config.OKF_CURATOR_MAX_PER_DAY:
+    async with _curate_lock:
+        return await _curate_locked(data=data, mode=mode, agent_id=agent_id, agent_label=agent_label,
+                                    session_id=session_id, okf_editor=okf_editor, notifier=notifier)
+
+
+async def _curate_locked(*, data, mode, agent_id, agent_label, session_id, okf_editor, notifier) -> dict:
+    if await asyncio.to_thread(okf_editor.curator_writes_today) >= config.OKF_CURATOR_MAX_PER_DAY:
         logger.info("Knowledge curator: daily limit reached")
         return {"action": "limit"}
     decision = await _decide(data, agent_label)
@@ -241,6 +250,7 @@ async def curate(*, data: dict, mode: str, agent_id: str, agent_label: str, sess
     if result.get("status") != "ok":
         logger.info("Knowledge curator: not written", result=result)
         return {"action": "skipped", **result}
+    await asyncio.to_thread(okf_editor.count_curator_write)
     message = {
         "type": "okf_curator",
         "action": result["action"],            # suggested | added | updated

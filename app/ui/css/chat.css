@@ -2137,7 +2137,8 @@ body.tp-resizing { cursor: col-resize; user-select: none; }
   border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
 }
 .curator-open:hover, .toast-open:hover { border-color: var(--primary); color: var(--primary); }
-#toast-wrap { position: fixed; top: 112px; right: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+/* Bottom right: not over the team panel's finished banner; below modal dialogs (z-index 100). */
+#toast-wrap { position: fixed; bottom: 16px; right: 16px; z-index: 90; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
 .toast {
   background: var(--surface); border: 1px solid var(--border); border-left: 4px solid #257de0; border-radius: 10px;
   box-shadow: 0 6px 20px rgba(0,0,0,0.12); padding: 10px 12px; font-size: 0.8rem; transition: opacity 0.5s;

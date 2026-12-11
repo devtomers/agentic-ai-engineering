@@ -70,6 +70,7 @@ Open **http://localhost:8000** – the Welcome agent answers. Next: pick an agen
     - [6.6 Run with Docker](#66-run-with-docker)
     - [6.7 Tracing (OpenTelemetry)](#67-tracing-opentelemetry)
     - [6.8 Evaluate an agent (ADK eval, 🧪 Evals page)](#68-evaluate-an-agent-adk-eval--evals-page)
+    - [6.9 Security of the web app](#69-security-of-the-web-app)
   - [7. Deploy to Cloud Run](#7-deploy-to-cloud-run)
   - [8. MCP Server](#8-mcp-server)
   - [9. Agents and Agent Teams](#9-agents-and-agent-teams)
@@ -112,7 +113,7 @@ Plus single agents for everyday tasks – **Welcome** (also answers questions ab
 - **Team panel** – the team as a live graph: who works, every handoff and call as a numbered arrow, results flowing back, plus a log of what each agent did.
 - **🗺 Topology** – the full ADK agent tree of a team: types, models, tools, guards, graph edges.
 - **🔍 Inspector** – every raw ADK event, the session state and a timeline.
-- **🎛️ Settings** – how far the teams may go: *Off*, *Ask me* or *Auto*, each with a limit per request (worker calls, new specialists, peer handoffs, calls to external agents, new knowledge-base concepts). With *Ask me* the run pauses for your approval.
+- **🎛️ Settings** – how far the teams may go: *Off*, *Ask me* or *Auto*, each with a limit per request (worker calls, new specialists, peer handoffs, calls to external agents, new knowledge-base concepts). With *Ask me* the run pauses for your approval. The limits hold across approvals and inside nested agent calls (counters in session state, `team_count:*`, tagged with the request), and an unknown `TEAM_*_MODE` value counts as *Ask me*, never as *Auto*.
 - **📖 Knowledge** – the knowledge base grows by itself: a background **knowledge curator** watches every agent's answers, suggests or adds new concepts and notifies you (chat line, pop-up, badge on 📖); you accept, check or remove them.
 - **🧪 Evals** – run the ADK eval sets and see scores, tool calls, judge verdicts and the history as charts (`/evals`).
 - **❓ Manual** – every function of the web app on one page (`/manual`, source `app/ui/manual.html`).
@@ -245,7 +246,7 @@ curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "C
      -d '{"ragManagedDbConfig": {"basic": {}}}' "$URL"
 ```
 
-Then fill the new corpus from the bucket: **🗂️ RAG Docs → ↻ Sync from bucket** (or restart the app – it syncs at start). While RAG is off, agents say that the course documents are not available; the app needs no restart when it comes back (it looks the corpus up again after 60 s, and a corpus that has disappeared is looked up anew).
+While RAG is off, agents say that the course documents are not available. The app needs no restart when it comes back: it looks the corpus up again after 60 s (a corpus that has disappeared is looked up anew), creates a new one if needed and, with `RAG_AUTO_SYNC`, fills it from `gs://<bucket>/rag/` by itself (files in subfolders keep their path as name). **🗂️ RAG Docs → ↻ Sync from bucket** does the same by hand. If two instances create a corpus at the same moment, both keep the oldest and the duplicate is deleted.
 
 ### 6.4 Knowledge base (OKF)
 
@@ -302,13 +303,15 @@ any agent or team answers ──▶ used outside knowledge?  (course documents, 
 ```
 
 - `OkfCuratorPlugin` is an ADK plugin on every app (`after_run_callback`, like the memory writer). It reads the events of the request: tool responses of `search_course_documents`, `google_search_agent`, `ask_karp`, `ask_summary_critic`, Google Search grounding and uploaded files. Without such material it costs nothing; otherwise one Gemini call with a JSON schema decides.
-- **🎛️ Settings › 🤖 Knowledge curator (all agents)** – *Off*, *Suggest* (default) or *Auto* (`OKF_CURATOR_MODE`), at most `OKF_CURATOR_MAX_PER_DAY` (10) per day; the 📖 panel shows the mode and today's count.
+- **🎛️ Settings › 🤖 Knowledge curator (all agents)** – *Off*, *Suggest* (default) or *Auto* (`OKF_CURATOR_MODE`), at most `OKF_CURATOR_MAX_PER_DAY` (10) per day – counted in `_curator/<date>.count` of the learned layer, so the limit holds across restarts and instances; the 📖 panel shows the mode and today's count. One curator decision runs at a time per instance.
 - Suggestions wait in `_proposals/` of the learned layer – agents don't see them until you accept. The server pushes `{"type": "okf_curator", …}` over the WebSocket to every open tab (`app/handlers/notifier.py`).
 - API: `GET /api/v1/okf` (with `proposals`), `POST /okf/proposals/accept?id=`, `DELETE /okf/proposals?id=`, `POST /okf/verify?id=`, `DELETE /okf/concept?id=`.
 
 **On request:** the Course Expert and the Researcher can also add a concept themselves with `okf_propose` – e.g. when you say "save this to the knowledge base":
 
 - **🎛️ Settings › Knowledge base – on request** – *Off*, *Ask me* (default: the run pauses for your approval) or *Auto*, max. concepts per request (`TEAM_OKF_MODE`, `TEAM_MAX_OKF`).
+- The input is checked (title, description, body, sources, an existing concept with the same title) **before** you are asked, so you never approve a write that then fails. A storage error comes back to the agent as `error` instead of ending the run. During an eval with a test knowledge base (`okf_fixture`) `okf_propose` writes nothing.
+- Writes read the current state of the store first (no lost update when two instances write); a new concept whose title gives the same file name as a different one gets its own id (`-2`, `-3`).
 - New concepts need sources and start as `unverified` with `generated.by: agent:<name>` (or `curator:<agent>`, with `from:` where the knowledge came from). An update of an existing concept drops its `verified` entries. Every change is noted in `log.md`.
 - **📖 Knowledge** shows the 💡 suggestions on top and marks concepts 🆕 (added) or ✏️ (changed); **⚪ To review** lists the unchecked ones; the badge on 📖 counts suggestions + unchecked concepts. **✓ Mark as checked** sets `human-reviewed`, **🗑 Remove** deletes an added concept, **↺ Revert** restores the original.
 - Storage: a *learned layer* on top of the bundle in the image, in `gs://<bucket>/okf/` (`OKF_LEARNED_STORE=gcs`, shared by local and Cloud Run, survives deploys) or `data/okf_learned/` (`local`). Never in git. Other instances pick up changes within `OKF_REFRESH_SECONDS`.
@@ -419,6 +422,13 @@ adk eval evals/course_expert evals/course_expert/course_expert_course.evalset.js
 
 Same for the other folders (`adk eval evals/okf_curator evals/okf_curator/okf_curator_decisions.evalset.json --config_file_path evals/okf_curator/test_config.json`). `adk web` and `adk eval` write their results to `evals/<folder>/.adk/eval_history/` (git-ignored).
 
+### 6.9 Security of the web app
+
+- **Same origin only:** the WebSocket and every changing REST call (`POST`, `PUT`, `PATCH`, `DELETE`) are refused when the browser sends an `Origin` of another website (`app/handlers/origin.py`) – another page open in your browser cannot drive the agents or delete data.
+- **No HTML from agents:** answers, activity lines and knowledge-base text are rendered with marked.js and cleaned with **DOMPurify** (no scripts, no event handlers); all other text is escaped, quotes included.
+- **MCP:** without `MCP_API_KEY` only localhost may connect (section 8).
+- **Not included: a login.** The app has one user. Anyone who can reach the URL can use it – keep the Cloud Run service private or put a login in front of it if the URL is shared (see [deploy/README.md](deploy/README.md)).
+
 ## 7. Deploy to Cloud Run
 
 Cloud Build builds the image and deploys the app and the Summary Critic as two Cloud Run services in `europe-west3`:
@@ -476,7 +486,7 @@ SequentialAgent "report_writer"
  └─ 3. PdfPublisherAgent                    saves the draft as a PDF (no LLM)
 ```
 
-A `before_agent_callback` clears the previous report. Both researchers store their results via `output_key`; the writer reads them through `{research_web?}` / `{research_docs?}` and writes `draft`; the critic either lists improvements or calls `exit_loop`. `PdfPublisherAgent` is a plain `BaseAgent` that saves the PDF as an artifact.
+A `before_agent_callback` clears the previous report. Both researchers store their results via `output_key`; the writer reads them through `{research_web?}` / `{research_docs?}` and writes `draft`; the critic either lists improvements or calls `exit_loop`. `PdfPublisherAgent` is a plain `BaseAgent` that saves the PDF as an artifact (fpdf2 with the DejaVu font, so Greek letters, Cyrillic and math symbols print; the Docker image installs `fonts-dejavu-core`, without it the PDF falls back to Latin-1).
 
 **Key idea:** the agents never talk to each other – they exchange data only through **session state**. *Try:* "Retrieval-Augmented Generation". Code: `app/agent_repo/report_agent/`.
 
@@ -543,7 +553,7 @@ Code: `app/agent_repo/peer_team/`, `app/agent_repo/tools/blackboard.py`.
 
 The app uses a real public A2A agent, **KARP Research by SoulDriver** ([A2A Registry](https://a2aregistry.org)): four models from different vendors search the web and judge a claim – a second opinion for teams that otherwise run only on Gemini. Skills: `fact_check` (5 a day free), `research_cards`, `research_coverage`.
 
-It is used by the 🌐 **KARP Fact-Checker** agent, the `fact_checker` of Study Team and Peer Team, and the Orchestrator's `ask_karp`. Each call passes `check_external_allowed` (default *Ask me*, because the text leaves the app), then ADK's `RemoteA2aAgent` sends `message/send` with the skill in the metadata; the structured result is turned into short text. Click 🌐 KARP in the panel for its live agent card.
+It is used by the 🌐 **KARP Fact-Checker** agent, the `fact_checker` of Study Team and Peer Team, and the Orchestrator's `ask_karp`. Each call passes `check_external_allowed` (default *Ask me*, because the text leaves the app), then ADK's `RemoteA2aAgent` sends `message/send` with the skill in the metadata; the structured result is turned into short text. `RemoteA2aAgent` reports its own failures (timeout, HTTP error, unreachable agent card) only as an error text, so `external/a2a_call.py` recognises them and the tool returns `unreachable` – an agent never presents an error message as KARP's verdict or the critic's evaluation. Click 🌐 KARP in the panel for its live agent card.
 
 Config: `TEAM_EXTERNAL_MODE`, `TEAM_MAX_EXTERNAL`, `KARP_AGENT_CARD_URL`, `A2A_TIMEOUT`. Code: `app/agent_repo/external/karp.py`.
 

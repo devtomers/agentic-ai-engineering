@@ -11,6 +11,7 @@ off / ask (approve each) / auto, max specialists per request, allowed tools.
 
 import re
 
+import structlog
 from google.adk.agents import LlmAgent
 from google.adk.tools import preload_memory
 from google.adk.tools import AgentTool, ToolContext, load_artifacts
@@ -32,6 +33,8 @@ from app.agent_repo.report_agent import (
 from app.agent_repo.researcher_agent import create_researcher_agent
 from app.agent_repo.summarizer_agent import create_summarizer_agent
 from app.agent_repo.tools import search_course_documents
+
+logger = structlog.get_logger(__name__)
 
 PLAN_KEY = "team_plan"
 
@@ -81,10 +84,16 @@ async def spawn_specialist(
         name=specialist_name(role),
         model=default_model(),
         description=role[:200],
-        instruction=instruction[:4000] + SPECIALIST_SUFFIX,
+        # A callable instruction: ADK would otherwise treat "{...}" in the LLM-written
+        # text as session-state placeholders (KeyError, or leaking state into the prompt).
+        instruction=lambda _ctx, text=instruction[:4000] + SPECIALIST_SUFFIX: text,
         tools=[_SPECIALIST_TOOLS[t]() for t in granted],
     )
-    result = await AgentTool(specialist).run_async(args={"request": task}, tool_context=tool_context)
+    try:
+        result = await AgentTool(specialist).run_async(args={"request": task}, tool_context=tool_context)
+    except Exception as e:  # a failed specialist must not end the orchestrator's whole request
+        logger.warning("Specialist failed", role=role, error=str(e))
+        return {"status": "error", "specialist": role, "message": f"The specialist failed ({e}). Continue without it."}
     return {"status": "done", "specialist": role, "tools": granted, "denied_tools": denied, "result": result}
 
 

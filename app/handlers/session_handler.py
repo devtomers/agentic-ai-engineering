@@ -133,7 +133,13 @@ class SessionHandler:
                 logger.warning("Listing sessions failed", exc_info=True)
                 return []
             untagged = [s for s in response.sessions if self._app_of(s) is None]
-            await asyncio.gather(*(self._resolve_legacy(s) for s in untagged if s.id not in self._legacy))
+            limit = asyncio.Semaphore(8)  # not hundreds of parallel requests for an old store
+
+            async def resolve(s: Session) -> None:
+                async with limit:
+                    await self._resolve_legacy(s)
+
+            await asyncio.gather(*(resolve(s) for s in untagged if s.id not in self._legacy))
             pairs = [(app, s) for s in response.sessions if (app := self._app_of(s))]
         return sorted(pairs, key=lambda p: p[1].last_update_time or 0, reverse=True)
 
@@ -151,7 +157,7 @@ class SessionHandler:
                 app_name=session.app_name, user_id=config.USER_ID, session_id=session.id
             )
         except Exception:
-            full = None
+            return  # not cached – try again with the next listing
         authors = {e.author for e in (full.events if full else []) if e.author != "user"}
         trees = _agent_names_by_app()
         # The app whose root agent spoke, else the only app all speakers belong to.

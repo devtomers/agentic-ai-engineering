@@ -23,6 +23,11 @@ COPY pyproject.toml uv.lock ./
 #   runtime dependency: the 🧪 Evals page runs evaluations in the app.
 # - --frozen fails the build if uv.lock is out of date with pyproject.toml.
 # - uv is only needed here, so it is removed again in the same layer.
+# DejaVu: a Unicode font for the PDF reports (Greek, Cyrillic, math symbols …).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+
 RUN /usr/local/bin/python -m pip install --no-cache-dir uv \
  && uv sync --frozen --no-dev --no-install-project \
  && /usr/local/bin/python -m pip uninstall -y uv

@@ -7,10 +7,11 @@ calls it with ADK's RemoteA2aAgent – exactly like an agent of another organisa
 
 import structlog
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
-from google.adk.tools import AgentTool, ToolContext
+from google.adk.tools import ToolContext
 
 from app import config
 from app.agent_repo import team_controls as tc
+from app.agent_repo.external.a2a_call import call_remote
 
 logger = structlog.get_logger(__name__)
 
@@ -63,10 +64,8 @@ async def ask_summary_critic(summary: str, source: str, tool_context: ToolContex
         return blocked
     message = f"SUMMARY:\n{summary}\n\nSOURCE:\n{source or '(no source given)'}"
     try:
-        result = await AgentTool(_critic_agent()).run_async(args={"request": message}, tool_context=tool_context)
-    except Exception as e:
+        result = await call_remote(_critic_agent(), message, tool_context)
+    except Exception as e:  # RemoteCallFailed or a crash in the A2A client
         logger.warning("Summary Critic call failed", error=str(e))
         return {"status": "unreachable", "message": f"The Summary Critic did not answer ({e}). Continue without it."}
-    if not result:
-        return {"status": "unreachable", "message": "The Summary Critic returned no answer. Continue without it."}
     return {"status": "done", "external_agent": CRITIC_LABEL, "protocol": "A2A", "evaluation": result}

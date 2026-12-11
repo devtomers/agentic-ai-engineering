@@ -23,11 +23,12 @@ from google.adk.a2a import _compat
 from google.adk.a2a.converters.part_converter import convert_a2a_part_to_genai_part
 from google.adk.agents import BaseAgent
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
-from google.adk.tools import AgentTool, ToolContext
+from google.adk.tools import ToolContext
 from google.genai import types as genai_types
 
 from app import config
 from app.agent_repo import team_controls as tc
+from app.agent_repo.external.a2a_call import call_remote
 
 logger = structlog.get_logger(__name__)
 
@@ -124,15 +125,10 @@ async def ask_karp(request: str, skill: str, tool_context: ToolContext) -> dict:
         return blocked
 
     try:
-        result = await AgentTool(_remote_agent(skill)).run_async(
-            args={"request": request}, tool_context=tool_context
-        )
-    except Exception as e:
+        result = await call_remote(_remote_agent(skill), request, tool_context)
+    except Exception as e:  # RemoteCallFailed or a crash in the A2A client
         logger.warning("KARP call failed", skill=skill, error=str(e))
         return {"status": "unreachable", "message": f"The external agent KARP did not answer ({e}). Continue without it."}
-
-    if not result:
-        return {"status": "unreachable", "message": "The external agent KARP returned no answer. Continue without it."}
     logger.info("KARP answered", skill=skill)
     return {
         "status": "done",

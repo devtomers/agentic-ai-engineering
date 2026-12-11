@@ -6,6 +6,7 @@ import structlog
 from google.adk.tools import ToolContext
 
 from app import config
+from app.agent_repo.team_controls import count_one, count_used
 from app.context.rag.rag_engine_handler import _rag, corpus_gone, rag_engine_handler
 
 logger = structlog.get_logger(__name__)
@@ -47,9 +48,10 @@ async def search_course_documents(query: str, tool_context: ToolContext) -> dict
     Returns:
         A dict with "status", "searches_left" and, if found, "passages" (each with "source" and "text").
     """
-    # Budget per agent and request ("temp:" state lives only for this request).
-    key = f"temp:doc_searches:{tool_context.agent_name}"
-    used = int(tool_context.state.get(key, 0) or 0)
+    # Budget per agent and request (counted like the team limits, so it survives
+    # nested agent calls and approvals in between).
+    counter = f"doc_searches:{tool_context.agent_name}"
+    used = count_used(tool_context, counter)
     if used >= config.RAG_MAX_SEARCHES:
         return {
             "status": "limit_reached",
@@ -59,9 +61,9 @@ async def search_course_documents(query: str, tool_context: ToolContext) -> dict
                 "documents do not cover the rest."
             ),
         }
-    tool_context.state[key] = used + 1
+    count_one(tool_context, counter)
     left = config.RAG_MAX_SEARCHES - used - 1
-    if not rag_engine_handler.available:
+    if not await asyncio.to_thread(lambda: rag_engine_handler.available):
         return {"status": "unavailable", "message": "The course document store is not available."}
     try:
         for delay in (*_RETRY_DELAYS, None):

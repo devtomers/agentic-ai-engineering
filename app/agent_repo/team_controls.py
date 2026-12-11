@@ -19,6 +19,7 @@ Controlled behaviour:
 and the answer resumes the run.
 """
 
+import uuid
 from typing import Any
 
 from google.adk.tools import BaseTool, ToolContext
@@ -41,12 +42,15 @@ CURATOR_MODE = "team_okf_curator"
 CURATOR_MODES = ("off", "suggest", "auto")
 MAX_OKF = "team_max_okf"
 
-# Per-request counters ("temp:" state is not persisted between requests).
-_WORKER_CALLS_COUNT = "temp:team_worker_calls"
-_SPAWN_COUNT = "temp:team_spawns"
-_HANDOFF_COUNT = "temp:team_handoffs"
-_EXTERNAL_COUNT = "temp:team_external_calls"
-_OKF_COUNT = "temp:team_okf_writes"
+# Per-request counters. They live in normal session state, tagged with the id of
+# the request: "temp:" state would be lost at every Approve/Reject (a new run) and
+# inside nested agent calls (AgentTool), so the limits would never be reached.
+REQUEST_ID = "team_request_id"
+_WORKER_CALLS_COUNT = "worker_calls"
+_SPAWN_COUNT = "spawns"
+_HANDOFF_COUNT = "handoffs"
+_EXTERNAL_COUNT = "external_calls"
+_OKF_COUNT = "okf_writes"
 
 _LIMITS = {MAX_WORKER_CALLS: (1, 20), MAX_SPAWNS: (0, 5), MAX_HANDOFFS: (0, 15), MAX_EXTERNAL: (0, 5), MAX_OKF: (0, 5)}
 _MODE_SETTINGS = (SPAWN_MODE, HANDOFF_MODE, EXTERNAL_MODE, OKF_MODE)
@@ -55,19 +59,31 @@ _MODE_SETTINGS = (SPAWN_MODE, HANDOFF_MODE, EXTERNAL_MODE, OKF_MODE)
 # ── Settings ─────────────────────────────────────────────────────────────
 
 
+def _mode(value: str) -> str:
+    # An unknown value (typo, "Ask") must not act like "auto": fall back to asking.
+    value = str(value or "").strip().lower()
+    return value if value in MODES else "ask"
+
+
+def _limit(key: str, value: int) -> int:
+    low, high = _LIMITS[key]
+    return max(low, min(high, int(value)))
+
+
 def default_settings() -> dict[str, Any]:
+    curator = str(config.OKF_CURATOR_MODE or "").strip().lower()
     return {
-        MAX_WORKER_CALLS: config.TEAM_MAX_WORKER_CALLS,
-        SPAWN_MODE: config.TEAM_SPAWN_MODE,
-        MAX_SPAWNS: config.TEAM_MAX_SPAWNS,
-        SPAWN_TOOLS: list(config.TEAM_SPAWN_TOOLS),
-        HANDOFF_MODE: config.TEAM_HANDOFF_MODE,
-        MAX_HANDOFFS: config.TEAM_MAX_HANDOFFS,
-        EXTERNAL_MODE: config.TEAM_EXTERNAL_MODE,
-        MAX_EXTERNAL: config.TEAM_MAX_EXTERNAL,
-        OKF_MODE: config.TEAM_OKF_MODE,
-        MAX_OKF: config.TEAM_MAX_OKF,
-        CURATOR_MODE: config.OKF_CURATOR_MODE if config.OKF_CURATOR_MODE in CURATOR_MODES else "off",
+        MAX_WORKER_CALLS: _limit(MAX_WORKER_CALLS, config.TEAM_MAX_WORKER_CALLS),
+        SPAWN_MODE: _mode(config.TEAM_SPAWN_MODE),
+        MAX_SPAWNS: _limit(MAX_SPAWNS, config.TEAM_MAX_SPAWNS),
+        SPAWN_TOOLS: [t for t in config.TEAM_SPAWN_TOOLS if t in SPAWN_TOOL_CHOICES],
+        HANDOFF_MODE: _mode(config.TEAM_HANDOFF_MODE),
+        MAX_HANDOFFS: _limit(MAX_HANDOFFS, config.TEAM_MAX_HANDOFFS),
+        EXTERNAL_MODE: _mode(config.TEAM_EXTERNAL_MODE),
+        MAX_EXTERNAL: _limit(MAX_EXTERNAL, config.TEAM_MAX_EXTERNAL),
+        OKF_MODE: _mode(config.TEAM_OKF_MODE),
+        MAX_OKF: _limit(MAX_OKF, config.TEAM_MAX_OKF),
+        CURATOR_MODE: curator if curator in CURATOR_MODES else "off",
     }
 
 
@@ -83,7 +99,7 @@ def sanitize_settings(raw: dict | None) -> dict[str, Any]:
             try:
                 low, high = _LIMITS[key]
                 settings[key] = max(low, min(high, int(value)))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):  # e.g. "abc", None, Infinity
                 pass
         elif key == SPAWN_TOOLS and isinstance(value, list):
             settings[key] = [t for t in value if t in SPAWN_TOOL_CHOICES]
@@ -123,12 +139,36 @@ def request_approval(tool_context: ToolContext, hint: str, payload: dict) -> dic
     return {"status": "awaiting_user_approval", "hint": hint}
 
 
+def new_request_state() -> dict[str, str]:
+    """State delta for a new user message: starts fresh per-request counters."""
+    return {REQUEST_ID: uuid.uuid4().hex}
+
+
+def _request_id(tool_context: ToolContext) -> str:
+    # Callers without a request id (e.g. evals) count per ADK invocation.
+    return tool_context.state.get(REQUEST_ID) or tool_context.invocation_id
+
+
+def count_used(tool_context: ToolContext, counter: str) -> int:
+    """How often *counter* was used in the current request."""
+    value = tool_context.state.get(f"team_count:{counter}")
+    if isinstance(value, dict) and value.get("request") == _request_id(tool_context):
+        return int(value.get("n", 0))
+    return 0
+
+
+def count_one(tool_context: ToolContext, counter: str) -> int:
+    """Add one use of *counter* to the current request; returns the new count."""
+    used = count_used(tool_context, counter) + 1
+    tool_context.state[f"team_count:{counter}"] = {"request": _request_id(tool_context), "n": used}
+    return used
+
+
 def take_slot(tool_context: ToolContext, counter: str, limit: int) -> bool:
     """Increment a per-request counter; False if the limit is already reached."""
-    used = tool_context.state.get(counter, 0)
-    if used >= limit:
+    if count_used(tool_context, counter) >= limit:
         return False
-    tool_context.state[counter] = used + 1
+    count_one(tool_context, counter)
     return True
 
 
@@ -167,7 +207,7 @@ def check_spawn_allowed(tool_context: ToolContext, role: str, tools: list[str]) 
     if status == "rejected":
         return {"status": "rejected_by_user", "message": "The user rejected this specialist."}
     limit = int(get_setting(tool_context, MAX_SPAWNS))
-    if status == "pending" and tool_context.state.get(_SPAWN_COUNT, 0) >= limit:
+    if count_used(tool_context, _SPAWN_COUNT) >= limit:  # also for approved calls
         return {"status": "limit_reached", "message": f"Specialist limit ({limit}) reached."}
     if mode == "ask" and status == "pending":
         tool_list = ", ".join(tools) or "no tools"
@@ -176,7 +216,7 @@ def check_spawn_allowed(tool_context: ToolContext, role: str, tools: list[str]) 
             hint=f"Create a new specialist '{role}' (tools: {tool_list})?",
             payload={"role": role, "tools": tools},
         )
-    tool_context.state[_SPAWN_COUNT] = tool_context.state.get(_SPAWN_COUNT, 0) + 1
+    count_one(tool_context, _SPAWN_COUNT)
     return None
 
 
@@ -197,7 +237,7 @@ def gate_peer_handoff(tool: BaseTool, args: dict, tool_context: ToolContext) -> 
     if status == "rejected":
         return {"status": "handoff_rejected_by_user", "message": blocked_note}
     limit = int(get_setting(tool_context, MAX_HANDOFFS))
-    if status == "pending" and tool_context.state.get(_HANDOFF_COUNT, 0) >= limit:
+    if count_used(tool_context, _HANDOFF_COUNT) >= limit:  # also for approved calls
         return {"status": "handoff_limit_reached", "message": f"Limit of {limit} handoffs reached. {blocked_note}"}
     if mode == "ask" and status == "pending":
         return request_approval(
@@ -205,7 +245,7 @@ def gate_peer_handoff(tool: BaseTool, args: dict, tool_context: ToolContext) -> 
             hint=f"{tool_context.agent_name} wants to hand over to {target}. Allow?",
             payload={"from": tool_context.agent_name, "to": target},
         )
-    tool_context.state[_HANDOFF_COUNT] = tool_context.state.get(_HANDOFF_COUNT, 0) + 1
+    count_one(tool_context, _HANDOFF_COUNT)
     return None
 
 
@@ -224,7 +264,7 @@ def check_external_allowed(tool_context: ToolContext, agent_label: str, skill: s
     if status == "rejected":
         return {"status": "rejected_by_user", "message": "The user did not allow sending this to the external agent."}
     limit = int(get_setting(tool_context, MAX_EXTERNAL))
-    if status == "pending" and tool_context.state.get(_EXTERNAL_COUNT, 0) >= limit:
+    if count_used(tool_context, _EXTERNAL_COUNT) >= limit:  # also for approved calls
         return {"status": "limit_reached", "message": f"Limit of {limit} external calls reached."}
     if mode == "ask" and status == "pending":
         preview = request if len(request) <= 160 else request[:157] + "..."
@@ -233,7 +273,7 @@ def check_external_allowed(tool_context: ToolContext, agent_label: str, skill: s
             hint=f"Send to the external agent {agent_label} ({skill}): “{preview}”? This leaves the app.",
             payload={"agent": agent_label, "skill": skill},
         )
-    tool_context.state[_EXTERNAL_COUNT] = tool_context.state.get(_EXTERNAL_COUNT, 0) + 1
+    count_one(tool_context, _EXTERNAL_COUNT)
     return None
 
 
@@ -249,7 +289,7 @@ def check_okf_allowed(tool_context: ToolContext, title: str, target: str, update
     if status == "rejected":
         return {"status": "rejected_by_user", "message": "The user did not want this in the knowledge base. Do not propose it again."}
     limit = int(get_setting(tool_context, MAX_OKF))
-    if status == "pending" and tool_context.state.get(_OKF_COUNT, 0) >= limit:
+    if count_used(tool_context, _OKF_COUNT) >= limit:  # also for approved calls
         return {"status": "limit_reached", "message": f"Limit of {limit} knowledge-base changes per request reached."}
     if mode == "ask" and status == "pending":
         verb = f"Update “{target}” in" if update else f"Add “{title}” to"
@@ -258,5 +298,5 @@ def check_okf_allowed(tool_context: ToolContext, title: str, target: str, update
             hint=f"{verb} the knowledge base (OKF)? It stays marked as unverified until you review it in 📖 Knowledge.",
             payload={"title": title, "concept": target, "update": update},
         )
-    tool_context.state[_OKF_COUNT] = tool_context.state.get(_OKF_COUNT, 0) + 1
+    count_one(tool_context, _OKF_COUNT)
     return None

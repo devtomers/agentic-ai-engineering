@@ -16,6 +16,7 @@ Every concept has a type (``CONCEPT_TYPES``); the tool descriptions below explai
 the agent knows what a result holds before it opens it and can ask for one kind only.
 """
 
+import asyncio
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -135,7 +136,7 @@ def _parse_source(text: str, index: int) -> dict:
     return {"id": f"s{index}", "title": title or resource, "resource": resource}
 
 
-def okf_propose(
+async def okf_propose(
     title: str,
     description: str,
     body: str,
@@ -169,27 +170,43 @@ def okf_propose(
     Returns:
         A dict with "status" (ok, awaiting_user_approval, rejected_by_user, okf_disabled, limit_reached, exists, ...) and a message.
     """
-    bundle = get_bundle()
+    from app.context.okf.okf_editor import propose_concept, slugify, validate_concept
+
+    if tool_context.state.get(OKF_FIXTURE):
+        # Evaluations work on a fixed test knowledge base – never write into the real one.
+        return {"status": "okf_disabled", "message": "The knowledge base is read-only in this evaluation. Just answer."}
+    parsed_sources = [_parse_source(s, i + 1) for i, s in enumerate(sources or []) if str(s).strip()]
+    # Check everything that can fail BEFORE asking the user (no approval for a write that fails).
+    invalid = validate_concept(title, description, body, parsed_sources)
+    if invalid:
+        return invalid
+    bundle = await asyncio.to_thread(get_bundle)
     update = bool(update_of.strip())
     if update and bundle.find(update_of) is None:
         return {"status": "not_found", "message": f"No concept '{update_of}'. Leave update_of empty to add a new concept."}
+    if not update:
+        same = bundle.find(f"{(directory or 'learned').strip().strip('/').lower()}/{slugify(title)}")
+        if same is not None and same.title.strip().lower() == title.strip().lower():
+            return {"status": "exists", "message": f"'{same.id}' already exists. Read it with okf_read and pass update_of='{same.id}' to improve it."}
     target = bundle.find(update_of).id if update else f"{(directory or 'learned').strip('/')}/…"
     blocked = tc.check_okf_allowed(tool_context, title, target, update)
     if blocked:
         return blocked
-    from app.context.okf.okf_editor import propose_concept
-
-    return propose_concept(
-        title=title,
-        description=description,
-        body=body,
-        by=f"agent:{tool_context.agent_name}",
-        directory=directory,
-        concept_type=concept_type,
-        tags=tags,
-        sources=[_parse_source(s, i + 1) for i, s in enumerate(sources or []) if str(s).strip()],
-        update_of=update_of.strip() or None,
-    )
+    try:
+        return await asyncio.to_thread(
+            propose_concept,
+            title=title,
+            description=description,
+            body=body,
+            by=f"agent:{tool_context.agent_name}",
+            directory=directory,
+            concept_type=concept_type,
+            tags=tags,
+            sources=parsed_sources,
+            update_of=update_of.strip() or None,
+        )
+    except Exception as e:  # storage error (disk, bucket) – report it, don't end the run
+        return {"status": "error", "message": f"Could not save to the knowledge base ({e}). Just answer."}
 
 
 OKF_TOOLS = [okf_search, okf_read, okf_browse]

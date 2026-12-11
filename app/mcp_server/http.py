@@ -68,6 +68,26 @@ class ApiKeyMiddleware:
         return any(c and hmac.compare_digest(c, self._api_key) for c in candidates)
 
 
+class LoopbackOnlyMiddleware:
+    """Without an API key the endpoint answers only this machine: the Host check alone can
+    be faked by any client on the network (the server binds 0.0.0.0)."""
+
+    _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        client = (scope.get("client") or ("", 0))[0]
+        if scope["type"] == "http" and client not in self._LOOPBACK:
+            await send({"type": "http.response.start", "status": 403,
+                        "headers": [(b"content-type", b"application/json")]})
+            await send({"type": "http.response.body",
+                        "body": b'{"error": "MCP without MCP_API_KEY is only open to localhost"}'})
+            return
+        await self._app(scope, receive, send)
+
+
 def mcp_enabled() -> bool:
     """Whether the MCP endpoint should be served in this environment."""
     if not config.MCP_ENABLED:
@@ -103,6 +123,8 @@ def create_mcp_route() -> Route:
     asgi_app: ASGIApp = StreamableHTTPASGIApp(mcp_server.session_manager)
     if config.MCP_API_KEY:
         asgi_app = ApiKeyMiddleware(asgi_app, config.MCP_API_KEY)
+    else:
+        asgi_app = LoopbackOnlyMiddleware(asgi_app)
 
     logger.info(
         "MCP endpoint enabled",

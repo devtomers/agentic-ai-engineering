@@ -96,8 +96,11 @@ CHILD_NODES = [planner, researcher, course_researcher, gap_checker, synthesizer]
 
 
 def _text(node_input) -> str:
+    if isinstance(node_input, str):
+        return node_input.strip() or "(The message had no text – no topic given. Say so and ask the user for a topic.)"
     parts = getattr(node_input, "parts", None) or []
-    return " ".join(p.text for p in parts if getattr(p, "text", None)).strip() or str(node_input or "")
+    # Never fall back to str(Content): that object repr would become the research topic.
+    return " ".join(p.text for p in parts if getattr(p, "text", None)).strip() or "(The message had no text – no topic given. Say so and ask the user for a topic.)"
 
 
 def _as_dict(value, model):

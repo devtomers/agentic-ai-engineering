@@ -191,7 +191,7 @@ gcloud run services add-iam-policy-binding agentic-ai-engineering \
 - **Cloud Build** (section 1.4) runs this command in its last step on every deploy. Running it again changes nothing.
 - **Manual deploy** (section 1.5): run it once after the first deploy.
 
-> **Note:** Anyone with the URL can then use the agents, and the Gemini calls are billed to your project. `deploy/service.yaml` caps the service at 3 instances, and the budget alert from the [main README](../README.md#22-set-a-gcp-billing-limit) notifies you as spending grows.
+> **Note:** The app has no login of its own. Anyone with the URL can then use the agents – and also read your conversations, memory facts, artifacts and knowledge base, delete them and run evals; the Gemini calls are billed to your project. Share the URL only with people you trust, or keep the service private (below) and open it with `gcloud run services proxy agentic-ai-engineering --region europe-west3` (http://localhost:8080, uses your own login). The app refuses requests that another website sends from a visitor's browser (same-origin check), but that is no substitute for a login. `deploy/service.yaml` caps the service at 3 instances, and the budget alert from the [main README](../README.md#22-set-a-gcp-billing-limit) notifies you as spending grows.
 
 To make the service private again, remove the binding and delete step 4 from `deploy/cloudbuild.yaml`, otherwise the next deploy grants it again:
 

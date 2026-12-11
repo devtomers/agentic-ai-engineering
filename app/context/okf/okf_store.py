@@ -32,6 +32,11 @@ class LocalLearnedStore:
             return {}
         return {p.relative_to(self.root).as_posix(): p.read_text(encoding="utf-8") for p in sorted(self.root.rglob("*.md"))}
 
+    def read(self, path: str) -> str | None:
+        """One file, fresh from disk (None if it doesn't exist)."""
+        target = self.root / path
+        return target.read_text(encoding="utf-8") if target.is_file() else None
+
     def fingerprint(self) -> tuple:
         if not self.root.is_dir():
             return ()
@@ -65,6 +70,15 @@ class GcsLearnedStore:
 
     def files(self) -> dict[str, str]:
         return {b.name[len(self.prefix):]: b.download_as_text(encoding="utf-8") for b in self._blobs()}
+
+    def read(self, path: str) -> str | None:
+        """One file, fresh from the bucket (None if it doesn't exist)."""
+        from google.api_core.exceptions import NotFound
+
+        try:
+            return self.bucket.blob(self.prefix + path).download_as_text(encoding="utf-8")
+        except NotFound:
+            return None
 
     def fingerprint(self) -> tuple:
         return tuple(sorted((b.name, b.generation) for b in self._blobs()))

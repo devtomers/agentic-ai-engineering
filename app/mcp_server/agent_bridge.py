@@ -15,10 +15,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from app import config
 from app.agent_repo import get_agent
-from app.agent_repo.team_controls import unattended_settings
+from app.agent_repo.team_controls import new_request_state, unattended_settings
 from app.handlers.agent_team_app import create_agent_app
-from app.handlers.agent_team_handler import build_runner
-from app.handlers.session_handler import session_handler
+from app.handlers.agent_team_handler import session_lock, build_runner
+from app.handlers.session_handler import APP_KEY, session_handler
 
 logger = structlog.get_logger(__name__)
 
@@ -51,27 +51,33 @@ async def run_agent(agent_id: str, content: Content, conversation_id: str | None
             )
         except Exception:
             session = None
+        if session is not None and (session.state or {}).get(APP_KEY, agent_app.name) != agent_app.name:
+            session = None  # a conversation of another agent (one shared store on Vertex)
         if session is None:
             raise ToolError(
                 f"Unknown conversation_id '{conversation_id}' for agent '{agent_id}'. "
                 "Omit conversation_id to start a new conversation."
             )
     else:
-        session = await service.create_session(app_name=agent_app.name, user_id=config.MCP_USER_ID)
+        session = await service.create_session(
+            app_name=agent_app.name, user_id=config.MCP_USER_ID, state={APP_KEY: agent_app.name}
+        )
 
     runner = build_runner(agent_app, session_handler)
     reply = ""
-    # No human can approve over MCP, so "ask" controls become "off".
-    async for event in runner.run_async(
-        user_id=config.MCP_USER_ID,
-        session_id=session.id,
-        new_message=content,
-        state_delta=unattended_settings(),
-    ):
-        if event.is_final_response() and event.content and event.content.parts:
-            text = "".join(p.text for p in event.content.parts if p.text and not p.thought)
-            if text:
-                reply = text
+    # One run per conversation at a time (parallel calls would make the session stale).
+    async with session_lock(f"mcp:{agent_app.name}", session.id):
+        # No human can approve over MCP, so "ask" controls become "off".
+        async for event in runner.run_async(
+            user_id=config.MCP_USER_ID,
+            session_id=session.id,
+            new_message=content,
+            state_delta={**unattended_settings(), **new_request_state()},
+        ):
+            if event.is_final_response() and event.content and event.content.parts:
+                text = "".join(p.text for p in event.content.parts if p.text and not p.thought)
+                if text:
+                    reply = text
 
     logger.info(
         "MCP agent call finished",

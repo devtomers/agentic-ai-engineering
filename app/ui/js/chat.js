@@ -310,7 +310,8 @@ var OKF_TRUST = {
   "human-reviewed": ["\uD83D\uDFE2", "human-reviewed"],
 };
 
-async function loadOkf() {
+/** keepView: refresh the data but stay in the concept the user is reading (background updates). */
+async function loadOkf(keepView) {
   if (!okfData) {
     try {
       okfData = await (await fetch("/api/v1/okf")).json();
@@ -344,6 +345,7 @@ async function loadOkf() {
   bar.querySelector("button").onclick = function () { okfReviewOnly = !okfReviewOnly; loadOkf(); };
   head.appendChild(bar);
   refreshOkfBadge();
+  if (keepView && !document.getElementById("okf-detail").hidden) return;
   renderOkfList(document.getElementById("okf-search").value);
 }
 
@@ -379,7 +381,7 @@ function onCuratorNotice(d) {
   }
   showCuratorToast(d, text);
   okfData = null;
-  if (document.getElementById("panel-okf").style.display !== "none") loadOkf();
+  if (document.getElementById("panel-okf").style.display !== "none") loadOkf(true);
   else refreshOkfBadge();
 }
 
@@ -670,10 +672,12 @@ async function loadArtifacts() {
   if (!selectedAgentId) return;
   try {
     if (!currentSessionId) return renderArtifactList([]);
-    var resp = await fetch("/api/v1/artifacts?agent_id=" + encodeURIComponent(selectedAgentId) +
-      "&session_id=" + encodeURIComponent(currentSessionId));
+    var agentId = selectedAgentId, sessionId = currentSessionId;
+    var resp = await fetch("/api/v1/artifacts?agent_id=" + encodeURIComponent(agentId) +
+      "&session_id=" + encodeURIComponent(sessionId));
     var data = await resp.json();
-    renderArtifactList(data.artifacts || []);
+    if (sessionId !== currentSessionId || artifactScope !== "chat") return;  // another tab meanwhile
+    renderArtifactList(data.artifacts || [], agentId, sessionId);
   } catch (e) {
     console.error("Failed to load artifacts:", e);
     renderArtifactList([]);
@@ -692,7 +696,7 @@ function artifactUrl(agentId, sessionId, name, user) {
     (user === "mcp" ? "&user=mcp" : "");
 }
 
-function renderArtifactList(artifacts) {
+function renderArtifactList(artifacts, agentId, sessionId) {
   artifactListEl.innerHTML = "";
   if (artifacts.length === 0) {
     artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts in this chat yet.</p>';
@@ -701,7 +705,7 @@ function renderArtifactList(artifacts) {
   artifacts.forEach(function (name) {
     var item = document.createElement("a");
     item.className = "artifact-item";
-    item.href = artifactUrl(selectedAgentId, currentSessionId, name);
+    item.href = artifactUrl(agentId || selectedAgentId, sessionId || currentSessionId, name);
     item.download = name;
     item.innerHTML =
       '<span class="artifact-icon">' + artifactIcon(name) + '</span>' +
@@ -793,6 +797,10 @@ async function loadMemories() {
   try {
     var resp = await fetch("/api/v1/memories?agent_id=" + encodeURIComponent(selectedAgentId));
     var data = await resp.json();
+    if (data.error && !(data.memories || []).length) {
+      memoryListEl.innerHTML = '<p class="memory-empty">\u26A0 ' + escapeHtml(data.error) + "</p>";
+      return;
+    }
     renderMemoryList(data.memories || []);
   } catch (e) {
     console.error("Failed to load memories:", e);
@@ -840,6 +848,10 @@ async function loadRagFiles() {
       document.getElementById("rag-drop-hint").innerHTML =
         "PDF, Word, PowerPoint, text, Markdown, HTML \u2013 searchable right away. Stored in " +
         '<span class="rag-path">' + escapeHtml(data.folder) + "</span>";
+    }
+    if (data.error && !(data.files || []).length) {
+      ragFileListEl.innerHTML = '<p class="rag-empty">\u26A0 ' + escapeHtml(data.error) + "</p>";
+      return;
     }
     renderRagFileList(data.files || []);
   } catch (e) {
@@ -1019,7 +1031,7 @@ function selectAgent(agentId) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   if (isRunning) { flashTabs(); return; }
   closeSessionHistory();
-  pendingOpenId = null;
+  pendingOpens.push(null);
   ws.send(JSON.stringify({ action: "select_agent", agent_id: agentId }));
 }
 
@@ -1040,6 +1052,7 @@ function connect() {
     statusText.textContent = "Connected";
     sendBtn.disabled = false;
     isRunning = false;
+    pendingOpens = [];  // requests of the old connection get no answer
     // (Re)open the active tab – or a new conversation with the default agent.
     var tab = activeTab();
     openTab(tab ? tab.agent_id : defaultAgentId, tab ? tab.session_id : null);
@@ -1093,7 +1106,9 @@ function handleServerMessage(data) {
     currentAgentBubble = null;
     sendBtn.disabled = false;
     userInput.disabled = false;
-    userInput.focus();
+    // Don't steal focus from another input (OKF search, settings, inspector filter …).
+    var active = document.activeElement;
+    if (!active || active === document.body || active === userInput) userInput.focus();
     // Refresh artifact list if currently viewing the artifacts panel
     if (panelArtifacts.style.display !== "none") {
       loadArtifacts();
@@ -1157,6 +1172,11 @@ function sendMessage() {
     var names = pendingFiles.map(function (f) { return "\uD83D\uDCCE " + f.name; }).join("\n");
     displayText = hasFiles && text ? names + "\n\n" + text : names;
   }
+  // Open approval cards are answered by this new message (the server treats them as skipped).
+  chatContainer.querySelectorAll(".confirm-approve").forEach(function (b) {
+    var card = b.closest(".message");
+    if (card) markConfirmation(card, "skipped");
+  });
   appendMessage("user", "You", displayText);
 
   // Build payload
@@ -1213,20 +1233,23 @@ function appendMessage(role, author, text, agentId) {
 }
 
 /**
- * Render markdown text to safe HTML via marked.js.
- * Falls back to escaped plain text if marked is unavailable.
+ * Render markdown text to safe HTML: marked.js, then DOMPurify (agent answers,
+ * web content and knowledge-base text may contain HTML – no scripts, no handlers).
+ * Falls back to escaped plain text if either library is unavailable.
  */
 function renderMarkdown(text) {
-  if (typeof marked !== "undefined" && marked.parse) {
-    return marked.parse(text, { breaks: true });
+  text = text == null ? "" : String(text);
+  if (typeof marked !== "undefined" && marked.parse && typeof DOMPurify !== "undefined") {
+    return DOMPurify.sanitize(marked.parse(text, { breaks: true }));
   }
-  return escapeHtml(text);
+  return escapeHtml(text).replace(/\n/g, "<br>");
 }
 
+/** Escape text for HTML content AND attribute values (quotes included). */
 function escapeHtml(str) {
-  var d = document.createElement("div");
-  d.textContent = str;
-  return d.innerHTML;
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 /**
@@ -1916,6 +1939,10 @@ function finishedBanner() {
   if (!team.finishedAt || team.running) return "";
   var lastSep = team.feed.map(function (f) { return !!f.sep; }).lastIndexOf(true);
   var start = lastSep >= 0 ? team.feed[lastSep].ts : null;
+  // A reopened conversation: the separator has "now", its steps their real (older)
+  // server times – then the first step is the start.
+  var first = lastSep >= 0 ? team.feed[lastSep + 1] : null;
+  if (start && first && first.ts && first.ts < start) start = first.ts;
   var secs = start ? Math.max(0, team.finishedTs - start) : null;
   var steps = team.flows.filter(function (f) { return f.kind.indexOf("return") !== 0; }).length;
   var parts = [];
@@ -2154,7 +2181,9 @@ var tabsBarEl = document.getElementById("session-tabs");
 var tabsScrollEl = document.getElementById("tabs-scroll");
 var sessionHistoryEl = document.getElementById("session-history");
 var tabState = loadTabState();   // { tabs: [{agent_id, session_id, title, used}], active }
-var pendingOpenId = null;        // session id we asked the server to open
+// Session ids we asked the server to open, in order (null = new / latest). The server
+// answers in the same order, so each "agent_ready" belongs to the first entry.
+var pendingOpens = [];
 
 function loadTabState() {
   try {
@@ -2184,7 +2213,7 @@ function openTab(agentId, sessionId) {
   if (!ws || ws.readyState !== WebSocket.OPEN || !agentId) return;
   if (isRunning) { flashTabs(); return; }
   closeSessionHistory();
-  pendingOpenId = sessionId || null;
+  pendingOpens.push(sessionId || null);
   ws.send(JSON.stringify({ action: "open_session", agent_id: agentId, session_id: sessionId || null }));
 }
 
@@ -2272,10 +2301,10 @@ function renderTabs() {
 /** The server opened a session: update the tabs and show its conversation. */
 function onSessionOpened(data) {
   // An id that no longer exists (deleted, or IN_MEMORY after a restart) came back as a new session.
-  if (pendingOpenId && pendingOpenId !== data.session_id) {
-    tabState.tabs = tabState.tabs.filter(function (t) { return t.session_id !== pendingOpenId; });
+  var requested = pendingOpens.length ? pendingOpens.shift() : null;
+  if (requested && requested !== data.session_id) {
+    tabState.tabs = tabState.tabs.filter(function (t) { return t.session_id !== requested; });
   }
-  pendingOpenId = null;
 
   currentSessionId = data.session_id;
   sessionIdEl.textContent = "Session: " + data.session_id.slice(0, 8);
@@ -2754,16 +2783,21 @@ function applyInspectorLayout() {
 
 /** Load the stored session (called when a tab opens and when a run is done). */
 async function loadInspector(agentId, sessionId) {
+  if (insp.sessionId !== sessionId) {  // another session: never show the old one's data
+    insp.events = []; insp.state = {}; insp.session = {}; insp.changedKeys = [];
+  }
   insp.agentId = agentId;
   insp.sessionId = sessionId;
   try {
     var data = await (await fetch("/api/v1/inspect?agent_id=" + encodeURIComponent(agentId) +
       "&session_id=" + encodeURIComponent(sessionId))).json();
-    if (data.error || insp.sessionId !== sessionId) return;
-    insp.events = data.events || [];
-    insp.state = data.state || {};
-    insp.session = data.session || {};
-    insp.changedKeys = changedInLastRequest();
+    if (insp.sessionId !== sessionId) return;  // another tab was opened meanwhile
+    if (!data.error) {
+      insp.events = data.events || [];
+      insp.state = data.state || {};
+      insp.session = data.session || {};
+      insp.changedKeys = changedInLastRequest();
+    }
   } catch (e) {
     console.error("Inspector load failed:", e);
   }
@@ -2852,6 +2886,7 @@ function renderInspectorEvents() {
   var authorSel = document.getElementById("insp-author");
   var authors = insp.events.map(function (e) { return e.author; })
     .filter(function (a, i, arr) { return arr.indexOf(a) === i; });
+  if (insp.author && authors.indexOf(insp.author) < 0) insp.author = "";  // filter of another session
   authorSel.innerHTML = '<option value="">All agents</option>' + authors.map(function (a) {
     return '<option value="' + escapeHtml(a) + '"' + (a === insp.author ? " selected" : "") + ">" + escapeHtml(a) + "</option>";
   }).join("");
@@ -3050,7 +3085,7 @@ function renderInspectorTimeline() {
 // ── Keyboard shortcut ───────────────────────────────────────
 
 userInput.addEventListener("keydown", function (e) {
-  if (e.key === "Enter" && !e.shiftKey) {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     sendMessage();
   }

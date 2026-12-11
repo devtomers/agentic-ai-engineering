@@ -24,7 +24,7 @@ import posixpath
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -95,7 +95,7 @@ def _split_frontmatter(text: str) -> tuple[dict | None, str]:
     if not lines or lines[0].strip() != "---":
         return None, text
     for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
+        if lines[i].rstrip() == "---":  # unindented only – YAML continuation lines may hold "  ---"
             try:
                 meta = yaml.safe_load("\n".join(lines[1:i])) or {}
             except yaml.YAMLError:
@@ -111,12 +111,15 @@ def _as_list(value) -> list:
 
 
 def _parse_time(value) -> datetime | None:
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
+    """A timezone-aware datetime (UTC if none is given); YAML may hand over a date or datetime."""
+    if isinstance(value, date) and not isinstance(value, datetime):
+        value = datetime(value.year, value.month, value.day)
+    if not isinstance(value, datetime):
+        try:
+            value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 def trust_tier(meta: dict) -> str:
@@ -355,11 +358,16 @@ def _read_bundle() -> OkfBundle:
     store = get_store()
     global _proposals
     try:
+        # Fingerprint first: a write that lands in between is then seen as a change next time.
+        fingerprint = store.fingerprint()
         files = store.files()
-        _fingerprint = store.fingerprint()
-    except Exception as e:  # the seed bundle still works without the learned layer
+        _fingerprint = fingerprint
+    except Exception as e:
         logger.warning("OKF learned layer could not be read", error=str(e))
-        files = {}
+        _checked_at = time.monotonic()
+        if _bundle is not None:   # keep the last good state instead of losing the learned layer
+            return _bundle
+        files = {}                # first read: the seed bundle still works without it
     _checked_at = time.monotonic()
     # Suggestions of the knowledge curator wait in _proposals/ – not part of the bundle
     # (agents don't see them) until you accept them in 📖 Knowledge.

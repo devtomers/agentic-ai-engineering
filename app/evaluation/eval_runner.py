@@ -138,7 +138,11 @@ def _load_root_agent(agent_dir: Path):
     spec = importlib.util.spec_from_file_location(module_name, agent_dir / "agent.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)  # a failed import must not stick until the next restart
+        raise
     return module.root_agent
 
 

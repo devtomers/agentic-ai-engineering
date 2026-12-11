@@ -84,20 +84,18 @@ def _get_or_create_corpus() -> str | None:
     try:
         rag = _rag()
         # Look for an existing corpus with our display name (paginated).
+        found = []
         page_token = None
         while True:
             page = rag.list_corpora(config=types.ListRagCorporaConfig(page_token=page_token))
-            for corpus in page.rag_corpora or []:
-                if corpus.display_name == _DISPLAY_NAME:
-                    logger.info(
-                        "Found existing RAG corpus",
-                        corpus_name=corpus.name,
-                        display_name=corpus.display_name,
-                    )
-                    return corpus.name
+            found += [c for c in page.rag_corpora or [] if c.display_name == _DISPLAY_NAME]
             page_token = page.next_page_token
             if not page_token:
                 break
+        if found:  # several (e.g. created at the same time by two instances): always the oldest
+            corpus = min(found, key=lambda c: (str(c.create_time or ""), c.name))
+            logger.info("Found existing RAG corpus", corpus_name=corpus.name, display_name=corpus.display_name)
+            return corpus.name
 
         # Create a new corpus
         logger.info("No RAG corpus found, creating a new one", display_name=_DISPLAY_NAME)
@@ -114,10 +112,32 @@ def _get_or_create_corpus() -> str | None:
             ),
         )
         logger.info("Created RAG corpus", corpus_name=corpus.name)
-        return corpus.name
+        return _adopt_oldest(rag, corpus.name)
     except Exception:
         logger.warning("RAG corpus unavailable - running without RAG", exc_info=True)
         return None
+
+
+def _adopt_oldest(rag, created: str) -> str:
+    """Two instances may create a corpus at the same moment – all use the oldest one,
+    and a duplicate we just created is deleted again."""
+    try:
+        found = []
+        page_token = None
+        while True:
+            page = rag.list_corpora(config=types.ListRagCorporaConfig(page_token=page_token))
+            found += [c for c in page.rag_corpora or [] if c.display_name == _DISPLAY_NAME]
+            page_token = page.next_page_token
+            if not page_token:
+                break
+        oldest = min(found, key=lambda c: (str(c.create_time or ""), c.name)).name if found else created
+        if oldest != created:
+            logger.warning("Another instance created the RAG corpus first – using it", corpus_name=oldest)
+            rag.delete_corpus(name=created)
+        return oldest
+    except Exception:
+        logger.warning("Could not check for duplicate RAG corpora", exc_info=True)
+        return created
 
 
 _RETRY_INIT_AFTER = 60  # seconds: try again after RAG Engine was unavailable (e.g. switched off)
@@ -157,6 +177,7 @@ class RagEngineHandler:
         with self._lock:
             if self._initialized and (self._corpus_name or time.monotonic() - self._failed_at < _RETRY_INIT_AFTER):
                 return                     # double-check after acquiring lock
+            recovering = self._initialized or self._failed_at > 0  # not the first start
             try:
                 self._corpus_name = _get_or_create_corpus()
             except Exception:
@@ -164,6 +185,17 @@ class RagEngineHandler:
             if not self._corpus_name:
                 self._failed_at = time.monotonic()
             self._initialized = True
+            if self._corpus_name and recovering and config.RAG_AUTO_SYNC:
+                # RAG Engine is back (or the corpus was new): fill it from the bucket again,
+                # like at startup – in the background.
+                self._failed_at = 0.0
+                threading.Thread(target=self._resync_quietly, daemon=True).start()
+
+    def _resync_quietly(self) -> None:
+        try:
+            self._sync_bucket_sync()
+        except Exception:
+            logger.warning("RAG re-sync after recovery failed", exc_info=True)
 
     def forget(self) -> None:
         """The corpus is gone (deleted, RAG Engine switched off): look it up again next time."""
@@ -171,7 +203,7 @@ class RagEngineHandler:
             if self._corpus_name:
                 logger.warning("RAG corpus is gone – it is looked up again", corpus_name=self._corpus_name)
             self._corpus_name = None
-            self._initialized = False
+            self._failed_at = time.monotonic() - _RETRY_INIT_AFTER  # retry on the next access
 
     @property
     def corpus_name(self) -> str | None:
@@ -219,7 +251,7 @@ class RagEngineHandler:
         Returns:
             A summary dict with status and imported count.
         """
-        if not self.available:
+        if not await asyncio.to_thread(lambda: self.available):  # may call RAG Engine
             return {"status": "error", "message": "RAG corpus not available"}
         try:
             return await asyncio.to_thread(self._import_files_sync, gcs_uris)
@@ -251,7 +283,7 @@ class RagEngineHandler:
 
     async def list_files(self) -> list[dict]:
         """List files currently in the corpus."""
-        if not self.available:
+        if not await asyncio.to_thread(lambda: self.available):  # may call RAG Engine
             return []
         try:
             return await asyncio.to_thread(self._list_files_sync)
@@ -313,7 +345,7 @@ class RagEngineHandler:
 
     async def add_document(self, filename: str, data: bytes) -> dict:
         """Store a file in gs://<bucket>/rag/ and upload it into the corpus."""
-        if not self.available:
+        if not await asyncio.to_thread(lambda: self.available):  # may call RAG Engine
             return {"name": filename, "status": "error", "message": "RAG corpus not available"}
         try:
             return await asyncio.to_thread(self._add_document_sync, filename, data)
@@ -330,7 +362,8 @@ class RagEngineHandler:
         added, failed = [], []
         skipped = 0
         for blob in _bucket().client.list_blobs(config.GOOGLE_CLOUD_STORAGE_BUCKET, prefix=RAG_PREFIX):
-            name = PurePosixPath(blob.name).name
+            # The path below rag/ ("lectures/w1.pdf") – unique, and delete finds the blob again.
+            name = blob.name[len(RAG_PREFIX):]
             if blob.name.endswith("/") or PurePosixPath(name).suffix.lower() not in SUPPORTED:
                 continue
             if name in existing:
@@ -338,7 +371,7 @@ class RagEngineHandler:
                 continue
             try:
                 with tempfile.TemporaryDirectory() as tmp:
-                    path = os.path.join(tmp, name)
+                    path = os.path.join(tmp, PurePosixPath(name).name)
                     blob.download_to_filename(path)
                     self._upload_to_corpus(path, name)
                 added.append(name)
@@ -351,7 +384,7 @@ class RagEngineHandler:
 
     async def sync_bucket(self) -> dict:
         """Upload every file in gs://<bucket>/rag/ that the corpus does not have yet."""
-        if not self.available:
+        if not await asyncio.to_thread(lambda: self.available):  # may call RAG Engine
             return {"status": "error", "message": "RAG corpus not available"}
         try:
             return await asyncio.to_thread(self._sync_bucket_sync)
@@ -364,7 +397,7 @@ class RagEngineHandler:
 
     async def delete_file(self, file_name: str) -> dict:
         """Delete a file from the corpus by resource name."""
-        if not self.available:
+        if not await asyncio.to_thread(lambda: self.available):  # may call RAG Engine
             return {"status": "error", "message": "RAG corpus not available"}
         try:
             return await asyncio.to_thread(self._delete_file_sync, file_name)

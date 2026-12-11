@@ -2,11 +2,12 @@
 
 import asyncio
 import base64
+import re
 import time
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -151,6 +152,20 @@ async def inspect_session(
 # ── Artifacts ────────────────────────────────────────────────────────────
 
 
+_SESSION_ID = re.compile(r"[\w.-]{1,200}")
+
+
+def _app_or_404(agent_id: str, session_id: str | None = None) -> str:
+    """The ADK app name of *agent_id* – 404 for an unknown agent, 400 for a malformed session id."""
+    try:
+        app_name = app_name_for(agent_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Unknown agent: {agent_id}") from None
+    if session_id is not None and not _SESSION_ID.fullmatch(session_id):
+        raise HTTPException(status_code=400, detail="Invalid session id")
+    return app_name
+
+
 @agent_router.get("/artifacts")
 async def get_artifacts(
     agent_id: str = Query(..., description="Agent ID"),
@@ -158,7 +173,7 @@ async def get_artifacts(
 ) -> dict:
     """Return all artifact filenames of one session."""
     keys = await artifact_service_handler.service.list_artifact_keys(
-        app_name=app_name_for(agent_id),
+        app_name=_app_or_404(agent_id, session_id),
         user_id=config.USER_ID,
         session_id=session_id,
     )
@@ -242,7 +257,7 @@ async def download_artifact(
 ) -> Response:
     """Download a single artifact by filename."""
     part = await artifact_service_handler.service.load_artifact(
-        app_name=app_name_for(agent_id),
+        app_name=_app_or_404(agent_id, session_id),
         user_id=config.MCP_USER_ID if user == "mcp" else config.USER_ID,
         session_id=session_id,
         filename=filename,
@@ -250,7 +265,7 @@ async def download_artifact(
     if part is None:
         return Response(content="Artifact not found", status_code=404)
 
-    if part.text:
+    if part.text is not None:  # an empty text file is still a file
         data = part.text.encode("utf-8")
         mime = "text/plain"
     elif part.inline_data:
@@ -272,7 +287,7 @@ async def get_memories(
     query: str = Query("*", description="Search query for memory facts"),
 ) -> dict:
     """Return memory facts for the given agent's user scope."""
-    app_name = app_name_for(agent_id)
+    app_name = _app_or_404(agent_id)
     if memory_bank_handler.service is None:
         return {"memories": [], "error": "Memory bank not available"}
     try:
@@ -300,7 +315,7 @@ async def get_memories(
 async def get_okf() -> dict:
     """The OKF bundle: metadata, directories, every concept (short form, trust, links), the
     knowledge curator's pending suggestions and its settings."""
-    graph = get_bundle().graph()
+    graph = await asyncio.to_thread(lambda: get_bundle().graph())  # may read the bucket
     graph["proposals"] = await asyncio.to_thread(list_proposals)
     graph["curator"] = {"default_mode": config.OKF_CURATOR_MODE, "max_per_day": config.OKF_CURATOR_MAX_PER_DAY,
                         "today": await asyncio.to_thread(curator_writes_today)}
@@ -310,7 +325,7 @@ async def get_okf() -> dict:
 @agent_router.get("/okf/concept")
 async def get_okf_concept(id: str = Query(..., description="Concept id, e.g. concepts/rag")) -> dict:
     """One OKF concept with body, sources, trust, links and backlinks."""
-    bundle = get_bundle()
+    bundle = await asyncio.to_thread(get_bundle)
     concept = bundle.find(id)
     if concept is None:
         return {"error": f"No concept '{id}'"}

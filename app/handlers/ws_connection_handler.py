@@ -9,6 +9,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from app.agent_repo.team_controls import sanitize_settings
 from app.config import DEFAULT_AGENT_ID
 from app.handlers import notifier
+from app.handlers.origin import same_origin
 from app.handlers.agent_team_handler import AgentTeamHandler
 from app.handlers.session_handler import session_handler
 from app.telemetry import chat_request_span
@@ -59,6 +60,11 @@ class WebSocketConnectionHandler:
         The client opens a session right after connecting (its active tab, or a new
         session of the default agent).
         """
+        if not same_origin(ws.headers.get("origin"), ws.headers.get("host")):
+            # Another website in the user's browser must not drive the agents (WebSocket hijacking).
+            logger.warning("WebSocket from a foreign origin refused", origin=ws.headers.get("origin"))
+            await ws.close(code=1008)
+            return
         await ws.accept()
         connection_id = str(id(ws))
         self._active_connections[connection_id] = ws
@@ -77,31 +83,17 @@ class WebSocketConnectionHandler:
                     data = json.loads(raw)
                 except (json.JSONDecodeError, AttributeError):
                     data = {"message": raw.strip()}
-
-                action = data.get("action", "message")
-
-                # ── Open a session (a tab) ──────────────────────────────
-                if action == "open_session":
-                    await self._handle_open_session(ws, handler, data, connection_id)
-                    continue
-
-                # ── Agent switching ────────────────────────────────────
-                if action == "select_agent":
-                    await self._handle_select_agent(ws, handler, data, connection_id)
-                    continue
-
-                # ── New session ─────────────────────────────────────
-                if action == "new_session":
-                    await self._handle_new_session(ws, handler, connection_id)
-                    continue
-
-                # ── Approval answer (Approve / Reject) ─────────────────
-                if action == "confirm":
-                    await self._handle_confirm(ws, handler, data, connection_id)
-                    continue
-
-                # ── Chat message ───────────────────────────────────────
-                await self._handle_message(ws, handler, data, connection_id)
+                if not isinstance(data, dict):  # e.g. "42" or "true" – plain text, not a command
+                    data = {"message": raw.strip()}
+                try:
+                    await self._dispatch(ws, handler, data, connection_id)
+                except WebSocketDisconnect:
+                    raise
+                except Exception as e:
+                    # One bad message must not close the connection – report it and go on.
+                    logger.error("WebSocket message failed", connection_id=connection_id, error=str(e))
+                    await ws.send_json({"type": "error", "author": "system", "content": f"Request failed: {e}"})
+                    await ws.send_json({"type": "done"})
 
         except WebSocketDisconnect:
             logger.info("WebSocket disconnected", connection_id=connection_id)
@@ -114,6 +106,19 @@ class WebSocketConnectionHandler:
         finally:
             self._active_connections.pop(connection_id, None)
             notifier.unsubscribe(connection_id)
+
+    async def _dispatch(self, ws: WebSocket, handler: AgentTeamHandler, data: dict, connection_id: str) -> None:
+        action = data.get("action", "message")
+        if action == "open_session":          # open a session (a tab)
+            await self._handle_open_session(ws, handler, data, connection_id)
+        elif action == "select_agent":        # agent switching
+            await self._handle_select_agent(ws, handler, data, connection_id)
+        elif action == "new_session":
+            await self._handle_new_session(ws, handler, connection_id)
+        elif action == "confirm":             # approval answer (Approve / Reject)
+            await self._handle_confirm(ws, handler, data, connection_id)
+        else:                                 # chat message
+            await self._handle_message(ws, handler, data, connection_id)
 
     async def _send_ready(self, ws: WebSocket, handler: AgentTeamHandler, session, is_new: bool) -> None:
         await ws.send_json({
@@ -144,7 +149,7 @@ class WebSocketConnectionHandler:
         data: dict,
         connection_id: str,
     ) -> None:
-        agent_id = data.get("agent_id", "").strip()
+        agent_id = str(data.get("agent_id") or "").strip()
         if not agent_id:
             await ws.send_json({"type": "error", "author": "system", "content": "No agent_id provided."})
             return
@@ -172,8 +177,10 @@ class WebSocketConnectionHandler:
         data: dict,
         connection_id: str,
     ) -> None:
-        user_message = data.get("message", "").strip()
-        raw_files = data.get("files", [])
+        user_message = str(data.get("message") or "").strip()
+        raw_files = data.get("files") or []
+        if not isinstance(raw_files, list):
+            raw_files = []
 
         if not handler.session_id:
             # No session opened yet (e.g. an old client): start one with the default agent.
@@ -186,6 +193,8 @@ class WebSocketConnectionHandler:
         # Decode base64 file data into bytes for the handler
         file_parts: list[dict] = []
         for f in raw_files:
+            if not isinstance(f, dict):
+                continue
             try:
                 file_parts.append({
                     "name": f.get("name", "file"),

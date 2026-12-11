@@ -10,7 +10,10 @@ updated concept is *unverified* until a person reviews it (``verified`` with
 from __future__ import annotations
 
 import re
+import threading
+import unicodedata
 from datetime import datetime, timezone
+from pathlib import Path
 
 import yaml
 
@@ -33,7 +36,14 @@ def _now() -> str:
 
 
 def slugify(title: str) -> str:
-    return _SLUG.sub("-", title.lower()).strip("-")[:60] or "concept"
+    """ASCII slug: "Über Graphen" -> "uber-graphen" (accents dropped, not the letter)."""
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    return _SLUG.sub("-", ascii_title.lower()).strip("-")[:60].strip("-") or "concept"
+
+
+def _one_line(text: object) -> str:
+    """Frontmatter values stay on one line (a "---" line inside a value would end the frontmatter)."""
+    return " ".join(str(text).split())
 
 
 def _render(meta: dict, body: str) -> str:
@@ -42,12 +52,38 @@ def _render(meta: dict, body: str) -> str:
 
 
 def _append_log(line: str) -> None:
-    """Add a dated line to log.md (the learned copy replaces the seed log)."""
-    log = get_bundle().log or "# Directory Update Log\n"
+    """Add a dated line to log.md (the learned copy replaces the seed log).
+
+    Read fresh from the store, not from the cached bundle – another instance may have
+    written to it a moment ago.
+    """
+    seed = Path(config.OKF_PATH) / "log.md"
+    log = get_store().read("log.md") or (seed.read_text(encoding="utf-8") if seed.is_file() else "") or "# Directory Update Log\n"
     day = _now()[:10]
     if f"## {day}" not in log:
         log = log.rstrip() + f"\n\n## {day}\n"
     get_store().write("log.md", log.rstrip() + f"\n* {line}\n")
+
+
+def _clean_sources(sources: list[dict] | None) -> list[dict]:
+    return [
+        {k: _one_line(v) for k, v in s.items() if k in ("id", "title", "resource") and v}
+        for s in (sources or []) if isinstance(s, dict) and (s.get("resource") or s.get("title"))
+    ]
+
+
+def validate_concept(title: str, description: str, body: str, sources: list[dict] | None) -> dict | None:
+    """The "invalid" result for a concept that cannot be written, or None if it is fine.
+
+    No I/O – tools call it before asking the user, so nobody approves a write that fails.
+    """
+    if not _one_line(title) or not _one_line(description) or not (body or "").strip():
+        return {"status": "invalid", "message": "title, description and body are required."}
+    if len(body.strip()) > MAX_BODY:
+        return {"status": "invalid", "message": f"The body is too long (max. {MAX_BODY} characters) – keep concepts short."}
+    if not _clean_sources(sources):
+        return {"status": "invalid", "message": "Give at least one source (title and/or resource: URL, document name or concept id)."}
+    return None
 
 
 def propose_concept(
@@ -70,18 +106,12 @@ def propose_concept(
     (knowledge curator in "suggest" mode). ``origin_note``: where the knowledge came from
     (shown with the suggestion, e.g. "course documents").
     """
-    bundle = get_bundle()
-    title, description, body = title.strip(), description.strip(), body.strip()
-    if not title or not description or not body:
-        return {"status": "invalid", "message": "title, description and body are required."}
-    if len(body) > MAX_BODY:
-        return {"status": "invalid", "message": f"The body is too long (max. {MAX_BODY} characters) – keep concepts short."}
-    clean_sources = [
-        {k: str(v) for k, v in s.items() if k in ("id", "title", "resource") and v}
-        for s in (sources or []) if isinstance(s, dict) and (s.get("resource") or s.get("title"))
-    ]
-    if not clean_sources:
-        return {"status": "invalid", "message": "Give at least one source (title and/or resource: URL, document name or concept id)."}
+    invalid = validate_concept(title, description, body, sources)
+    if invalid:
+        return invalid
+    bundle = reload()  # fresh state – the cache may be OKF_REFRESH_SECONDS old
+    title, description, body = _one_line(title), _one_line(description), body.strip()
+    clean_sources = _clean_sources(sources)
 
     if update_of:
         existing = bundle.find(update_of)
@@ -96,9 +126,17 @@ def propose_concept(
             return {"status": "invalid", "message": f"Invalid directory '{directory}'."}
         if directory not in DIRECTORIES and directory not in bundle.directories():
             directory = LEARNED_DIR
-        concept_id = f"{directory}/{slugify(title)}"
-        if concept_id in bundle.concepts or (pending and concept_id + ".md" in get_proposals()):
-            return {"status": "exists", "message": f"'{concept_id}' already exists. Read it with okf_read and pass update_of='{concept_id}' to improve it."}
+        base = f"{directory}/{slugify(title)}"
+        taken = set(bundle.concepts) | {p[:-3] for p in get_proposals()}
+        same = next((c for c in bundle.concepts.values() if c.id == base and c.title.strip().lower() == title.lower()), None)
+        if same is not None:
+            return {"status": "exists", "message": f"'{base}' already exists. Read it with okf_read and pass update_of='{base}' to improve it."}
+        if base + ".md" in get_proposals() and pending:
+            return {"status": "exists", "message": f"There is already a suggestion for '{base}'."}
+        # A different concept whose title gives the same slug gets its own id (-2, -3 …).
+        concept_id, n = base, 2
+        while concept_id in taken:
+            concept_id, n = f"{base}-{n}", n + 1
         meta = {}
         action = "Added"
 
@@ -107,9 +145,10 @@ def propose_concept(
         "type": normalize_type(concept_type) or normalize_type(meta.get("type")) or "Concept",
         "title": title,
         "description": description,
-        "tags": [str(t).strip().lower() for t in (tags or meta.get("tags") or []) if str(t).strip()][:8],
+        "tags": [_one_line(t).lower() for t in (tags or meta.get("tags") or []) if str(t).strip()][:8],
         "sources": clean_sources,
-        "generated": {"by": by, "at": _now(), **({"from": origin_note} if origin_note else {})},
+        "generated": {"by": by, "at": _now(), **({"from": _one_line(origin_note)} if origin_note else {}),
+                      **({"update_of": concept_id} if pending and update_of else {})},
     })
     if pending:
         if concept_id + ".md" in get_proposals():
@@ -131,7 +170,8 @@ def verify_concept(concept_id: str, by: str | None = None) -> dict:
     concept = bundle.find(concept_id)
     if concept is None:
         return {"status": "not_found"}
-    meta, body = _split_frontmatter(bundle.files[concept.id + ".md"])
+    path = concept.id + ".md"
+    meta, body = _split_frontmatter(get_store().read(path) or bundle.files[path])  # fresh, not cached
     meta = dict(meta or concept.meta)
     reviewer = by or f"human:{config.USER_ID}"
     events = meta.get("verified")
@@ -193,14 +233,21 @@ def list_proposals() -> list[dict]:
 
 def accept_proposal(concept_id: str) -> dict:
     """Move a suggestion into the knowledge base (as an unverified, learned concept)."""
-    path = concept_id.strip().strip("/") + ".md"
-    text = get_proposals().get(path)
+    concept_id = concept_id.strip().strip("/")
+    path = concept_id + ".md"
+    store = get_store()
+    text = store.read(PROPOSALS_DIR + path)  # fresh – another instance may have handled it already
     if text is None:
+        reload()
         return {"status": "not_found"}
     meta, _ = _split_frontmatter(text)
     title = str((meta or {}).get("title") or concept_id)
-    action = "Updated" if concept_id in get_bundle().concepts else "Added"
-    store = get_store()
+    is_update = bool(((meta or {}).get("generated") or {}).get("update_of"))
+    exists = concept_id in reload().concepts
+    if exists and not is_update:
+        return {"status": "exists", "id": concept_id,
+                "message": f"'{concept_id}' was added in the meantime. Open it, or reject this suggestion."}
+    action = "Updated" if exists else "Added"
     store.write(path, text)
     store.delete(PROPOSALS_DIR + path)
     by = str(((meta or {}).get("generated") or {}).get("by") or "curator")
@@ -211,22 +258,32 @@ def accept_proposal(concept_id: str) -> dict:
 
 def reject_proposal(concept_id: str) -> dict:
     """Discard a suggestion."""
-    path = concept_id.strip().strip("/") + ".md"
-    if path not in get_proposals():
-        return {"status": "not_found"}
-    get_store().delete(PROPOSALS_DIR + path)
+    concept_id = concept_id.strip().strip("/")
+    deleted = get_store().delete(PROPOSALS_DIR + concept_id + ".md")
     reload()
-    return {"status": "ok", "id": concept_id, "action": "rejected"}
+    return {"status": "ok", "id": concept_id, "action": "rejected"} if deleted else {"status": "not_found"}
+
+
+_counter_lock = threading.Lock()
+
+
+def _counter_path(day: str | None = None) -> str:
+    return f"_curator/{day or _now()[:10]}.count"  # not .md: never part of the bundle
 
 
 def curator_writes_today() -> int:
-    """Concepts and suggestions the curator wrote today (for the daily limit)."""
-    day = _now()[:10]
-    count = 0
-    texts = list(get_proposals().values()) + [get_bundle().files.get(p, "") for p in get_bundle().learned_paths]
-    for text in texts:
-        meta, _ = _split_frontmatter(text)
-        generated = (meta or {}).get("generated") or {}
-        if str(generated.get("by", "")).startswith("curator") and str(generated.get("at", "")).startswith(day):
-            count += 1
-    return count
+    """How many concepts and suggestions the curator wrote today (UTC day) – for the daily
+    limit. A counter in the store, so rejecting or removing does not free the quota and all
+    instances share it."""
+    try:
+        return int((get_store().read(_counter_path()) or "0").strip() or 0)
+    except (ValueError, OSError):
+        return 0
+
+
+def count_curator_write() -> int:
+    """Count one curator write (call after it was stored); returns today's total."""
+    with _counter_lock:
+        total = curator_writes_today() + 1
+        get_store().write(_counter_path(), str(total))
+        return total

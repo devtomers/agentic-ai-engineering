@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import weakref
 from collections.abc import AsyncGenerator
 
 import structlog
@@ -14,6 +15,7 @@ from app import config
 from app.agent_repo import get_agent
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
+from app.agent_repo.team_controls import new_request_state
 from app.handlers.agent_team_app import create_agent_app
 from app.handlers.event_presenter import CONFIRMATION_CALL, present_event
 from app.handlers.file_parts import file_to_part
@@ -36,12 +38,17 @@ def build_runner(agent_app: App, session_handler: SessionHandler) -> Runner:
     return Runner(**runner_kwargs)
 
 
-_SESSION_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+# Weak values: a lock disappears once no run holds or waits for it (no growth forever).
+_SESSION_LOCKS: weakref.WeakValueDictionary[tuple[str, str], asyncio.Lock] = weakref.WeakValueDictionary()
 
 
-def _session_lock(app_name: str | None, session_id: str) -> asyncio.Lock:
-    """One lock per conversation, shared by all WebSocket connections of this server."""
-    return _SESSION_LOCKS.setdefault((app_name or "", session_id), asyncio.Lock())
+def session_lock(app_name: str | None, session_id: str) -> asyncio.Lock:
+    """One lock per conversation, shared by all connections (WebSocket and MCP) of this server."""
+    key = (app_name or "", session_id)
+    lock = _SESSION_LOCKS.get(key)
+    if lock is None:
+        lock = _SESSION_LOCKS[key] = asyncio.Lock()
+    return lock
 
 
 # Older sessions started with a hidden prompt that let the LLM introduce the agent.
@@ -98,7 +105,10 @@ class AgentTeamHandler:
 
     async def open_latest_session(self, agent_id: str) -> tuple[Session, bool]:
         """Open the most recent session of *agent_id*, or a new one."""
-        agent_app = create_agent_app(get_agent(agent_id))
+        try:
+            agent_app = create_agent_app(get_agent(agent_id))
+        except KeyError:
+            raise ValueError(f"Unknown agent: {agent_id}") from None
         session, _ = await self._session_handler.latest_or_new(agent_app.name)
         return await self.open_session(agent_id, session.id)
 
@@ -240,6 +250,8 @@ class AgentTeamHandler:
                 (e.g. the team control settings from the UI).
         """
         user_message = self._build_user_content(user_query, files)
+        # A new request: fresh per-request limits (an Approve/Reject continues the old one).
+        state_delta = {**(state_delta or {}), **new_request_state()}
         if user_query and user_query not in _HIDDEN_PROMPTS and not self.session_title:
             # The first real message names the session (shown on its tab).
             self.session_title = user_query.strip()[:60]
@@ -282,7 +294,7 @@ class AgentTeamHandler:
 
         # One run per conversation at a time: two windows on the same session would
         # otherwise write conflicting events (the session store rejects the second).
-        lock = _session_lock(self.app_name, self.session_id)
+        lock = session_lock(self.app_name, self.session_id)
         if lock.locked():
             yield {"type": "activity", "author": "system",
                    "content": "⏳ This conversation is busy in another window – waiting until it is done…"}

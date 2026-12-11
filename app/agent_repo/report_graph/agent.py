@@ -55,8 +55,12 @@ class Review(BaseModel):
 
 def prepare_topic(ctx: Context, node_input) -> Event:
     """Take the user's message as the topic and reset the working data."""
-    parts = getattr(node_input, "parts", None) or []
-    topic = " ".join(p.text for p in parts if getattr(p, "text", None)).strip() or str(node_input)
+    if isinstance(node_input, str):
+        topic = node_input.strip()
+    else:  # never str(Content): that object repr would become the topic
+        parts = getattr(node_input, "parts", None) or []
+        topic = " ".join(p.text for p in parts if getattr(p, "text", None)).strip()
+    topic = topic or "(The message had no text – no topic given. Say so and ask the user for a topic.)"
     ctx.state[_STATE] = {"topic": topic, "round": 0}
     return Event(output=topic)
 
