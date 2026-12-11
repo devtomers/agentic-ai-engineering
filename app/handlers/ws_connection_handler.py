@@ -8,7 +8,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from app.agent_repo.team_controls import sanitize_settings
 from app.config import DEFAULT_AGENT_ID
-from app.handlers.agent_team_handler import INTRO_PROMPT, AgentTeamHandler
+from app.handlers.agent_team_handler import AgentTeamHandler
 from app.handlers.session_handler import session_handler
 
 logger = structlog.get_logger(__name__)
@@ -34,7 +34,7 @@ class WebSocketConnectionHandler:
           Client → Server:  {"action": "select_agent", "agent_id": "..."}  (its latest session)
           Client → Server:  {"action": "new_session"}                      (new session, same agent)
           Client → Server:  {"action": "message", "message": "...", "files": [...],
-                             "team_settings": {...}, "intro": true}   (settings, intro optional)
+                             "team_settings": {...}}            (settings optional)
           Client → Server:  {"action": "confirm", "id": "...", "confirmed": true|false,
                              "team_settings": {...}}            (answer an approval)
           Client → Server:  {"message": "user text"}          (legacy shorthand)
@@ -165,8 +165,6 @@ class WebSocketConnectionHandler:
         connection_id: str,
     ) -> None:
         user_message = data.get("message", "").strip()
-        if data.get("intro"):
-            user_message = INTRO_PROMPT
         raw_files = data.get("files", [])
 
         if not handler.session_id:

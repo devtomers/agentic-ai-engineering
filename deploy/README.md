@@ -12,23 +12,21 @@ Complete the local setup in the [main README](../README.md) first:
 
 ## 1. Cloud Run Deployment
 
-The application deploys to Cloud Run as a **single-container service**:
+The application deploys to Cloud Run as **two services**:
 
-| Container | Description | Port |
+| Service | Description | Port |
 |---|---|---|
-| **Main app** | FastAPI + ADK agents (uvicorn) | 8080 |
+| **`agentic-ai-engineering`** (main app) | FastAPI + ADK agents (uvicorn), chat UI | 8080 |
+| **`summary-critic`** | Our own A2A agent *Summary Critic* (`external_agents/summary_critic`), called by the **Summarize + Evaluate** team | 8080 |
 
 ### 1.1 Architecture
 
 ```
-Cloud Run instance
-┌──────────────────────────────┐
-│  ┌────────────────────────┐  │
-│  │  Main App              │  │
-│  │  (port 8080)           │  │
-│  │  FastAPI + ADK agents  │  │
-│  └────────────────────────┘  │
-└──────────────┬───────────────┘
+Cloud Run: agentic-ai-engineering        Cloud Run: summary-critic
+┌──────────────────────────────┐   A2A   ┌──────────────────────────┐
+│  Main App (port 8080)        │ ──────▶ │  Summary Critic (to_a2a) │
+│  FastAPI + ADK agents        │  https  │  agent card + JSON-RPC   │
+└──────────────┬───────────────┘         └──────────────────────────┘
                │
                ▼
         Agent Platform APIs
@@ -70,7 +68,14 @@ The script enables Agent Platform, Cloud Storage, Cloud Run, Cloud Build, Artifa
 - **Cloud Run runtime service account** (Compute Engine default): Agent Platform, Cloud Storage and logging
 - **Cloud Build service account**: push images, deploy to Cloud Run, act as the runtime service account
 
-> **Note:** Newer projects may run Cloud Build as the Compute Engine default service account instead of `<PROJECT_NUMBER>@cloudbuild.gserviceaccount.com`. The build log shows which account a build used. If it's the Compute Engine one, pass it to the script: `CLOUDBUILD_SA=<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`.
+> **Note:** Newer projects run Cloud Build as the Compute Engine default service account instead of `<PROJECT_NUMBER>@cloudbuild.gserviceaccount.com`. Check which one yours uses, and if it is the Compute Engine one, run the script a second time for it:
+>
+> ```bash
+> gcloud builds get-default-service-account
+> PROJECT_ID=<PROJECT_ID> CLOUDBUILD_SA=<PROJECT_NUMBER>-compute@developer.gserviceaccount.com ./scripts/setup_iam.sh
+> ```
+>
+> Run the script with `bash scripts/setup_iam.sh` if it is not executable.
 
 **2. Create the Artifact Registry repository for the images:**
 
@@ -103,6 +108,27 @@ To enable telemetry locally, set `OTEL_ENABLED=true` (requires `gcloud auth appl
 
 Set `GOOGLE_CLOUD_STORAGE_BUCKET` in `deploy/service.yaml` to the bucket you created in the [main README](../README.md#24-create-a-cloud-storage-bucket).
 
+**5. Deploy the Summary Critic (own A2A agent):**
+
+The **Summarize + Evaluate** team calls the Summary Critic over A2A, so it needs its own service with an `https` URL. Cloud Run URLs have the fixed form `https://<service>-<PROJECT_NUMBER>.<region>.run.app`, so the agent card can name its own address from the start:
+
+```bash
+PROJECT_ID=$(gcloud config get-value project)
+PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
+
+gcloud run deploy summary-critic --source external_agents/summary_critic \
+  --region europe-west3 --allow-unauthenticated --memory 512Mi --max-instances 2 \
+  --set-env-vars GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=europe-west3,GOOGLE_GENAI_USE_ENTERPRISE=TRUE,LLM_LOCATION=eu,PUBLIC_URL=https://summary-critic-$PROJECT_NUMBER.europe-west3.run.app
+```
+
+`--source` builds the image from `external_agents/summary_critic/Dockerfile` with Cloud Build (the first time it asks to create the repository `cloud-run-source-deploy`). Check the agent card:
+
+```bash
+curl https://summary-critic-$PROJECT_NUMBER.europe-west3.run.app/.well-known/agent-card.json
+```
+
+The main app finds it through `SUMMARY_CRITIC_CARD_URL` in `deploy/service.yaml`, whose `PROJECT_NUMBER` placeholder Cloud Build fills in. Redeploy the critic only when its code changes. Without it, everything except Summarize + Evaluate works.
+
 ### 1.4 Deploy with Cloud Build (recommended)
 
 From the project root:
@@ -115,7 +141,7 @@ Cloud Build runs in Google Cloud, so you don't need Docker locally. The pipeline
 
 1. Builds the image from `deploy/Dockerfile` and tags it with the build ID and `latest`
 2. Pushes both tags to Artifact Registry: `europe-west3-docker.pkg.dev/<PROJECT_ID>/agentic-ai-engineering/agentic-ai-engineering`
-3. Fills in the project ID and the build ID tag in `deploy/service.yaml`, then deploys a new Cloud Run revision
+3. Fills in the project ID, the project number and the build ID tag in `deploy/service.yaml`, then deploys a new Cloud Run revision
 4. Allows public access, so the chat UI opens without login (see [1.6](#16-public-access))
 
 `gcloud builds submit` uploads your local files, including uncommitted changes. Files listed in `.gitignore`, such as `.env` and `.venv`, are not uploaded.
@@ -140,10 +166,10 @@ docker push europe-west3-docker.pkg.dev/<PROJECT_ID>/agentic-ai-engineering/agen
 
 **3. Deploy the service:**
 
-`deploy/service.yaml` contains the placeholder `PROJECT_ID`. Write a copy with your project ID filled in, so the file in the repository stays unchanged:
+`deploy/service.yaml` contains the placeholders `PROJECT_ID` and `PROJECT_NUMBER`. Write a copy with your project ID filled in, so the file in the repository stays unchanged:
 
 ```bash
-sed "s|PROJECT_ID|<PROJECT_ID>|g" deploy/service.yaml > /tmp/service.yaml
+sed -e "s|PROJECT_NUMBER|<PROJECT_NUMBER>|g" -e "s|PROJECT_ID|<PROJECT_ID>|g" deploy/service.yaml > /tmp/service.yaml
 gcloud run services replace /tmp/service.yaml --region europe-west3
 ```
 
@@ -210,7 +236,7 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 |---|---|---|
 | `GOOGLE_CLOUD_PROJECT` | `PROJECT_ID` | GCP project ID; the placeholder is replaced at deploy time |
 | `GOOGLE_CLOUD_LOCATION` | `europe-west3` | Region for Gemini, RAG Engine, Sessions and Memory Bank |
-| `GOOGLE_CLOUD_STORAGE_BUCKET` | `agentic-ai-eng-bucket-ew3` | GCS bucket for artifacts; change it to your bucket |
+| `GOOGLE_CLOUD_STORAGE_BUCKET` | `agentic-ai-eng-agentic-ai-engineering-515712` | GCS bucket for artifacts and the course documents (`rag/`); change it to your bucket |
 | `GOOGLE_GENAI_USE_ENTERPRISE` | `TRUE` | Call Gemini through Agent Platform (not the AI Studio API) |
 | `MEMORY_BANK_LOCATION` | `europe-west3` | Region for Agent Runtime (sessions + memory) |
 | `LOG_LEVEL` | `INFO` | Minimum log level |
@@ -222,9 +248,7 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `AGENT_ENGINE_ID` | *(empty)* | Agent Runtime resource ID; empty means the app reuses the runtime named `agentic-ai-engineering-memory`, or creates it if none exists |
 | `OTEL_ENABLED` | `true` | Export traces to Cloud Trace |
 | `OTEL_TRACES_SAMPLER_RATIO` | `1.0` | Share of requests that are traced |
-| `TEAM_SPAWN_MODE` / `TEAM_HANDOFF_MODE` | `ask` / `auto` | Defaults for the agent team controls (`off`, `ask`, `auto`); users can change them in the Team panel. More limits: `TEAM_MAX_WORKER_CALLS`, `TEAM_MAX_SPAWNS`, `TEAM_SPAWN_TOOLS`, `TEAM_MAX_HANDOFFS` (see `.env.example`) |
-| `TEAM_EXTERNAL_MODE` | `ask` | May agents call the external A2A agent KARP (`off`, `ask`, `auto`)? Calls send text to SoulDriver; Cloud Run's default egress reaches it. Also `TEAM_MAX_EXTERNAL`, `KARP_AGENT_CARD_URL`, `A2A_TIMEOUT` |
-| `SUMMARY_CRITIC_CARD_URL` | `http://localhost:8001/…` | Agent card of the own A2A agent Summary Critic (`external_agents/summary_critic`). On Cloud Run it must be an **https** URL, e.g. the Hugging Face Space: `https://<user>-summary-critic.hf.space/.well-known/agent-card.json` |
+| `SUMMARY_CRITIC_CARD_URL` | `https://summary-critic-PROJECT_NUMBER.europe-west3.run.app/.well-known/agent-card.json` | Agent card of the own A2A agent Summary Critic (step 5 of 1.3). It must be an **https** URL (or loopback); a Hugging Face Space works too: `https://<user>-summary-critic.hf.space/.well-known/agent-card.json` |
 | `MCP_API_KEY` | *(commented out)* | API key for the MCP server at `/mcp`; without it the MCP endpoint is disabled on Cloud Run. Create it with `openssl rand -hex 32 \| gcloud secrets create mcp-api-key --data-file=-`, grant the runtime service account `roles/secretmanager.secretAccessor` on it, then uncomment the entry in `service.yaml` |
 
 **Not set in `deploy/service.yaml`**, so the app's defaults from `app/config.py` apply. To change one, add it to the `env:` list in `deploy/service.yaml`:
@@ -234,3 +258,23 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `EMBEDDING_MODEL` | `gemini-embedding-2` | Embedding model for Memory Bank |
 | `EMBEDDING_LOCATION` | `eu` | Endpoint for the Memory Bank embedding model (EU multi-region) |
 | `RAG_EMBEDDING_MODEL` | `text-embedding-005` | Embedding model used when the RAG corpus is created |
+| `RAG_AUTO_SYNC` | `true` | On start, add files from `gs://<bucket>/rag/` that the corpus does not have yet |
+| `TEAM_SPAWN_MODE` / `TEAM_HANDOFF_MODE` / `TEAM_EXTERNAL_MODE` | `ask` / `auto` / `ask` | Defaults for the agent team controls (`off`, `ask`, `auto`); users can change them in 🎛️ Settings. More limits: `TEAM_MAX_WORKER_CALLS`, `TEAM_MAX_SPAWNS`, `TEAM_SPAWN_TOOLS`, `TEAM_MAX_HANDOFFS`, `TEAM_MAX_EXTERNAL` (see `.env.example`). KARP calls send text to SoulDriver; Cloud Run's default egress reaches it |
+
+**Service settings in `deploy/service.yaml`:** 0–3 instances (no cost while idle; the first request after a pause starts an instance in a few seconds), 1 CPU, **1 GiB** memory (~200 MiB idle, headroom for document uploads), and a request timeout of **3600 s** – the maximum. The timeout also limits how long a WebSocket stays open; the chat reconnects automatically after it.
+
+## 2. Costs
+
+| What | Cost |
+|---|---|
+| Cloud Run (both services) | Nothing while idle (scale to zero); billed per request time |
+| Gemini calls | Per use – with public access, **anyone with the URL** uses your quota |
+| RAG Engine (course documents) | **~2.5 CHF/day, also when idle**: the RagManagedDb (Basic tier) runs around the clock. See [main README 6.3](../README.md#63-add-course-documents-rag) to switch it off and on |
+| Artifact Registry, Cloud Build, Cloud Storage | A few cents or within the free tier |
+
+To take the deployment down completely:
+
+```bash
+gcloud run services delete agentic-ai-engineering --region europe-west3
+gcloud run services delete summary-critic --region europe-west3
+```

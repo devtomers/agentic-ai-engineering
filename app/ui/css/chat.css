@@ -2074,3 +2074,8 @@ header .status .dot.connected { background: #22c55e; }
 .rag-advanced { padding: 0 14px 6px; font-size: 0.75rem; color: var(--muted); }
 .rag-advanced summary { cursor: pointer; padding: 4px 0; }
 .rag-advanced .rag-import-bar { padding: 6px 0 0; }
+
+/* Fixed introduction at the top of a conversation (no LLM call) */
+.message.intro .author::after { content: " \00B7  intro"; font-weight: 400; opacity: 0.6; }
+.message.intro .content p { margin: 0.25em 0 0.45em; }
+.message.intro .content ul, .message.intro .content ol { margin: 0.2em 0 0.5em; }

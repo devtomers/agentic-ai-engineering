@@ -34,8 +34,6 @@ def build_runner(agent_app: App, session_handler: SessionHandler) -> Runner:
     return Runner(**runner_kwargs)
 
 
-# Sent instead of a visible user message when a new conversation starts, so the agent
-# introduces itself. Hidden again when a session's history is replayed.
 _SESSION_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
 
 
@@ -44,8 +42,10 @@ def _session_lock(app_name: str | None, session_id: str) -> asyncio.Lock:
     return _SESSION_LOCKS.setdefault((app_name or "", session_id), asyncio.Lock())
 
 
-INTRO_PROMPT = "Hello! Please introduce yourself briefly."
-_HIDDEN_PROMPTS = {INTRO_PROMPT, "Hello!"}
+# Older sessions started with a hidden prompt that let the LLM introduce the agent.
+# Today the intro is a fixed text shown by the browser (agent_repo/intros.py); these
+# prompts are still hidden when such an old session is replayed.
+_HIDDEN_PROMPTS = {"Hello! Please introduce yourself briefly.", "Hello!"}
 TITLE_KEY = "session_title"
 
 

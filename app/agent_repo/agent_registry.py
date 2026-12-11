@@ -16,6 +16,7 @@ from app.agent_repo.course_expert_agent import course_expert_agent
 from app.agent_repo.deep_research import deep_research
 from app.agent_repo.fact_checker_agent import fact_checker_agent
 from app.agent_repo.greeting_agent import greeting_agent
+from app.agent_repo.intros import INTROS
 from app.agent_repo.orchestrator_agent import orchestrator_agent
 from app.agent_repo.peer_team import peer_team
 from app.agent_repo.report_agent import report_agent
@@ -166,6 +167,7 @@ def list_agents() -> list[dict]:
             "label": meta["label"],
             "description": meta["description"],
             "icon": meta["icon"],
+            "intro": INTROS.get(agent_id, ""),   # fixed text, shown without an LLM call
             **{flag: True for flag in _UI_FLAGS if meta.get(flag)},
         }
         for key in ("level", "team_controls", "external"):

@@ -51,7 +51,7 @@ In **🎛️ Settings** you decide how far the teams may go – *Off*, *Ask me* 
 
 ### Where it runs
 
-Locally (`uvicorn` or Docker, sessions in SQLite) and on Google Cloud Run (Agent Runtime sessions, Memory Bank, RAG Engine). All agents are also reachable as an **MCP server** at `/mcp`, and our own A2A agent can be deployed to Hugging Face.
+Locally (`uvicorn` or Docker, sessions in SQLite) and on Google Cloud Run (Agent Runtime sessions, Memory Bank, RAG Engine). All agents are also reachable as an **MCP server** at `/mcp`, and our own A2A agent runs as a second Cloud Run service (or on Hugging Face).
 
 The guide below covers setup and configuration; section 9 explains every team in detail.
 
@@ -297,7 +297,7 @@ Every conversation is its own ADK session, and **nothing is deleted when you swi
 - **Closing:** **×** closes a tab, **Close others** closes all tabs except the active one. Closing only *hides* the conversation – it stays on the server and can be reopened. A conversation in which you never wrote anything is deleted when you close it.
 - **🕘 All conversations** has two lists: **Open tabs** and **Closed – kept on the server**. Click a conversation to reopen it, 🗑 deletes one for good, **Delete all closed conversations** cleans up in one go.
 - Reopening a tab replays the stored conversation: messages, status lines, approval cards and the team overview. An approval that is still open can be answered then; one you skipped by sending a new message shows as *not answered*.
-- A tab is named after your first message. A new conversation starts with a short introduction of the agent (not for the Report Writer, which would run its whole pipeline).
+- A tab is named after your first message. Every conversation starts with a **fixed introduction** of the agent or team: what it can do, how it is organized (members, tools, flow, limits) and an example request. The texts are in `app/agent_repo/intros.py`; the browser shows them directly – **no LLM call, no tokens** – and they are not stored in the session, so they never become part of the model's context. Update them when an agent's tools or members change.
 
 Where sessions are stored is set by `SESSION_BACKEND`:
 
@@ -332,6 +332,20 @@ All agents share **one** **Vertex AI RAG Engine** corpus (`agentic-ai-engineerin
 - **Via the bucket:** put files into `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` (e.g. `gcloud storage cp <file>.pdf gs://<bucket>/rag/`). The app adds every file the corpus does not have yet **when it starts** (`RAG_AUTO_SYNC`, default on) and whenever you click **↻ Sync from bucket**.
 - **Removing:** ✕ in the list removes the document from the corpus *and* from the bucket folder, so it does not come back.
 
+**Cost:** the corpus lives in a *RagManagedDb* on the **Basic** tier – a small Spanner instance that is billed around the clock, even when nobody uses the app (about 2.5 CHF per day in `europe-west3`). Turn it off when you do not need RAG, and back on before the next session:
+
+```bash
+P=<project-id>; L=europe-west3; URL="https://$L-aiplatform.googleapis.com/v1beta1/projects/$P/locations/$L/ragEngineConfig"
+# off – free; deletes the RAG database and corpus (the files stay in gs://<bucket>/rag/)
+curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" \
+     -d '{"ragManagedDbConfig": {"unprovisioned": {}}}' "$URL"
+# on again – then restart the app: it creates the corpus and adds the files from the bucket
+curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" \
+     -d '{"ragManagedDbConfig": {"basic": {}}}' "$URL"
+```
+
+While it is off, the course document search does not work.
+
 The app uploads files directly into the corpus (`rag.upload_file`). *Import from another gs:// path* (under the upload area) uses a GCS import instead; that one needs the **Cloud Resource Manager API** (see 2.5), otherwise it reports a misleading *"Bucket … does not belong to project …"*.
 
 ### 6.4 Run with Docker
@@ -358,7 +372,7 @@ docker run -d --name agentic-ai --network host --env-file .env \
 
 The app then runs on **http://localhost:8080**. The `data` volume keeps the SQLite sessions when the container is rebuilt; `data/` is in `.gitignore`.
 
-**Why `--network host`:** ADK's `RemoteA2aAgent` only accepts agent cards over **https** or plain http on **localhost** (a security rule). With host networking the app reaches the critic at `http://localhost:8001`. Without Docker (`uvicorn`), that works directly. On Cloud Run / Hugging Face the critic has an https URL – set `SUMMARY_CRITIC_CARD_URL` to it.
+**Why `--network host`:** ADK's `RemoteA2aAgent` only accepts agent cards over **https** or plain http on **localhost** (a security rule). With host networking the app reaches the critic at `http://localhost:8001`. Without Docker (`uvicorn`), that works directly. On Cloud Run the critic runs as its own service `summary-critic` with an https URL, which `deploy/service.yaml` already sets as `SUMMARY_CRITIC_CARD_URL` (see [deploy/README.md](deploy/README.md), 1.3 step 5); on Hugging Face set `SUMMARY_CRITIC_CARD_URL` to the Space's URL.
 
 ## 7. Working with Claude Code
 
@@ -450,7 +464,7 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 - **Layout:** teams with a lead (Study Team, Orchestrator, KARP Fact-Checker) are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring. The **Peer Team** has no boss, so it is drawn differently: the peers sit in a circle around the 📋 shared board (with its number of notes), a thin line joins every two peers that may hand over to each other (both ways, taken from their `transfers_to`), and the entry agent stays outside with one arrow into the circle – it only picks who starts, nobody hands back to it. **Workflows** (Report Writer, Report Graph, Summarize + Evaluate, Deep Research) are drawn as their real graph from **START**, top-down: for graph-based workflows the edges come from the `Workflow`, for `SequentialAgent` / `ParallelAgent` / `LoopAgent` pipelines from their structure (order, parallel branches, the loop's back edge). Parallel and loop steps sit in dashed boxes, back edges of loops and routes are amber arcs with their label (`repeat (max. 3)`, `revise`).
 - **Live states:** a node pulses green while it works, amber while it waits for your approval, gets a ✓ when done and turns red when blocked; idle nodes are faded. Hover a node for its role and what it is doing, click 🌐 KARP for its agent card.
 - **What happened:** every handoff (green), call / run of a worker or child node (violet), new specialist (orange), external A2A call (blue) and graph edge (teal) of the current request is drawn as a numbered arrow; the newest one is animated. When a **called** agent finishes – an AgentTool worker, a `ctx.run_node` child, an external A2A agent or a specialist – a dashed grey arrow **↩ result back** goes to its caller (red dotted if it was blocked). A **handoff** has no automatic way back, because control moves to the other agent; you only see an arrow back when that agent hands over again. Repeated arrows between the same two agents are drawn once with a counter (e.g. `5×`); a legend under the graph explains the arrow types. A specialist created at runtime appears as a new ✨ node and goes away when you send the next request.
-- **🕘 Activity:** under the graph, everything the agents did in this conversation – newest on top, grouped by request (*Introduction*, *Request 1 · “…”*, …), with time, agent and what it did (took over, delegated, asked KARP, posted to the board, finished, needs you, your decision). Past requests stay in the list and it is rebuilt when you reopen the tab; the agent that is working right now is highlighted.
+- **🕘 Activity:** under the graph, everything the agents did in this conversation – newest on top, grouped by request (*Request 1 · “…”*, …), with time, agent and what it did (took over, delegated, asked KARP, posted to the board, finished, needs you, your decision). Past requests stay in the list and it is rebuilt when you reopen the tab; the agent that is working right now is highlighted.
 - **Members:** small chips with their state (the static structure is in 🗺 Topology).
 - **✋ Your decisions:** every approval card of the request with your answer – ⏳ waiting, ✅ approved, ⛔ rejected or ⏭ not answered; the waiting member shows *needs you* and then *approved by you* or *rejected by you*.
 - **Level 3:** the orchestrator's plan; the step that is running is highlighted and finished steps get a ✓. **Level 5:** the shared board with the notes the peers posted.

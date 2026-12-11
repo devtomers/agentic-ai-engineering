@@ -1698,45 +1698,34 @@ function onSessionOpened(data) {
   renderTabs();
 
   highlightAgent(data.agent_id);
-  replayHistory(data.history || []);
+  replayHistory(data.history || [], data.agent_id);
   loadInspector(data.agent_id, data.session_id);
   if (panelArtifacts.style.display !== "none") loadArtifacts();
-
-  if (data.new) startConversation(data.agent_id);
 }
 
-/** A new conversation: let the agent introduce itself (not the report pipeline – too slow). */
-function startConversation(agentId) {
+/**
+ * The agent's fixed introduction (agent_repo/intros.py): what it can do and how it is
+ * organized. Shown by the browser at the top of every conversation – no LLM call, no
+ * tokens, and not part of the session (so not part of the model's context either).
+ */
+function showIntro(agentId) {
   var meta = agents.find(function (a) { return a.id === agentId; });
-  // Workflows would run their whole pipeline on a greeting – show a hint instead.
-  if (meta && (meta.level === 1 || meta.graph)) {
-    var hints = {
-      report_agent: "send a topic \u2013 the team researches, writes, reviews and saves a PDF.",
-      report_graph: "send a topic \u2013 the graph researches in parallel, writes, reviews (loops back if needed) and saves a PDF.",
-      summary_team: "paste a text or upload a document \u2013 it is summarized and then evaluated by the external Summary Critic (A2A).",
-      deep_research: "send a research question \u2013 it is split into sub-questions, researched in parallel, checked for gaps and answered.",
-    };
-    appendMessage("system", "System", (meta.icon || "") + " " + meta.label + ": " +
-      (hints[agentId] || "send your request \u2013 the workflow runs its steps."));
-    return;
-  }
-  typingEl.classList.add("visible");
-  sendBtn.disabled = true;
-  userInput.disabled = true;
-  teamRunStarted(true, null);
-  isRunning = true;
-  var payload = { action: "message", intro: true };
-  var settings = teamSettingsPayload();
-  if (settings) payload.team_settings = settings;
-  ws.send(JSON.stringify(payload));
+  if (!meta || !meta.intro) return;
+  var name = (meta.level || meta.external) ? meta.label : meta.label + " Agent";
+  var el = appendMessage("agent", name, meta.intro, agentId);
+  el.classList.add("intro");
+  el.title = "Fixed introduction \u2013 shown without an LLM call";
 }
 
 /** Rebuild the chat (and the team overview) from a stored session. */
-function replayHistory(messages) {
+function replayHistory(messages, agentId) {
   chatContainer.innerHTML = "";
   currentAgentBubble = null;
-  // A session starts with the agent's introduction (its prompt is hidden).
-  if (messages.length && messages[0].type !== "user") teamRunStarted(true, null);
+  // Older sessions start with an introduction written by the LLM (its prompt is hidden);
+  // all others get the fixed one.
+  var llmIntro = messages.length && messages[0].type !== "user";
+  if (llmIntro) teamRunStarted(true, null);
+  else showIntro(agentId || selectedAgentId);
   messages.forEach(function (m) {
     if (m.type === "user") {
       appendMessage("user", "You", m.content);

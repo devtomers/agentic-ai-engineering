@@ -17,6 +17,7 @@ An evaluation agent (LLM-as-a-judge) built with Google ADK and published with th
 - Agent card: `<PUBLIC_URL>/.well-known/agent-card.json`
 - A2A JSON-RPC endpoint: `<PUBLIC_URL>/`
 - Health: `<PUBLIC_URL>/health`
+- Browser (GET `/`): a short info page with the agent card link; A2A calls are POST on `/`
 
 Send a message `SUMMARY:\n…\n\nSOURCE:\n…` and get back a JSON evaluation (verdict,
 overall score, coverage / faithfulness / conciseness / clarity, strengths, issues,

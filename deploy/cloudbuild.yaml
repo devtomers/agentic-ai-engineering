@@ -67,7 +67,7 @@ steps:
       - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_IMAGE_NAME}"
 
   # ── 3. Deploy a new Cloud Run revision ────────────────────────────────────
-  # `service.yaml` is templated with `PROJECT_ID` and `:latest` placeholders;
+  # `service.yaml` is templated with `PROJECT_ID`, `PROJECT_NUMBER` and `:latest` placeholders;
   # we substitute the real values here so the revision is pinned to the exact
   # image built in step 1 (immutable, reproducible rollouts).
   #
@@ -79,13 +79,15 @@ steps:
     entrypoint: "bash"
     env:
       - "PROJECT_ID=${PROJECT_ID}"
+      - "PROJECT_NUMBER=${PROJECT_NUMBER}"
       - "BUILD_ID=${BUILD_ID}"
       - "REGION=${_REGION}"
     args:
       - "-c"
       - |
         set -euo pipefail
-        sed -e "s|PROJECT_ID|$$PROJECT_ID|g" \
+        sed -e "s|PROJECT_NUMBER|$$PROJECT_NUMBER|g" \
+            -e "s|PROJECT_ID|$$PROJECT_ID|g" \
             -e "s|:latest|:$$BUILD_ID|g" \
             deploy/service.yaml > /tmp/service.yaml
         gcloud run services replace /tmp/service.yaml \
