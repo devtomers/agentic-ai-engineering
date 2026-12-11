@@ -231,7 +231,8 @@ function highlightAgent(agentId) {
   teamTabBtn.style.display = "";
   document.getElementById("team-none").hidden = controls.length > 0;
   document.querySelectorAll(".team-section").forEach(function (sec) {
-    var applies = controls.indexOf(sec.dataset.control) >= 0;
+    var forAll = sec.dataset.control === "curator";  // the knowledge curator runs for every agent
+    var applies = forAll || controls.indexOf(sec.dataset.control) >= 0;
     sec.classList.toggle("applies", applies);
     sec.classList.toggle("inactive", !applies);
     var users = agents.filter(function (a) { return (a.team_controls || []).indexOf(sec.dataset.control) >= 0; })
@@ -242,7 +243,8 @@ function highlightAgent(agentId) {
       usedBy.className = "team-usedby";
       sec.insertBefore(usedBy, sec.children[1] || null);
     }
-    usedBy.textContent = (applies ? "\u2714 Used by this agent \u00B7 " : "Used by: ") + users.join(", ");
+    usedBy.textContent = forAll ? "\u2714 Used by all agents and teams"
+      : (applies ? "\u2714 Used by this agent \u00B7 " : "Used by: ") + users.join(", ");
   });
   // Selected agent's settings first.
   var controlsBox = document.querySelector(".team-controls");
@@ -319,14 +321,161 @@ async function loadOkf() {
     '<div class="okf-desc">' + escapeHtml(okfData.description) + "</div>";
   var toReview = okfData.concepts.filter(okfNeedsReview).length;
   var learned = okfData.concepts.filter(function (c) { return c.origin !== "seed"; }).length;
+  var cur = okfData.curator || {};
+  var mode = teamSettings.team_okf_curator || cur.default_mode || "off";
+  var curLine = document.createElement("div");
+  curLine.className = "okf-curator-line";
+  curLine.innerHTML = "\uD83E\uDD16 Knowledge curator: <b>" + escapeHtml({ off: "Off", suggest: "Suggest", auto: "Auto" }[mode] || mode) + "</b>" +
+    " \u00B7 " + (cur.today || 0) + "/" + (cur.max_per_day || "?") + " today" +
+    ' \u00B7 <a href="#" id="curator-settings-link">change</a>';
+  head.appendChild(curLine);
+  curLine.querySelector("#curator-settings-link").onclick = function (e) { e.preventDefault(); switchSidebarTab("team"); };
   var bar = document.createElement("div");
   bar.className = "okf-growth";
-  bar.innerHTML = '<span title="Stored in ' + escapeHtml(okfData.learned_store || "") + '">\uD83C\uDF31 ' + learned + " added or changed by agents</span>" +
+  bar.innerHTML = '<span title="Stored in ' + escapeHtml(okfData.learned_store || "") + '">\uD83C\uDF31 ' + learned + " added or changed by agents" +
+    ((okfData.proposals || []).length ? " \u00B7 \uD83D\uDCA1 " + okfData.proposals.length + " suggested" : "") + "</span>" +
     '<button class="okf-review-btn' + (okfReviewOnly ? " active" : "") + '"' + (toReview || okfReviewOnly ? "" : " disabled") + ">" +
     (okfReviewOnly ? "Show all" : "\u26AA To review (" + toReview + ")") + "</button>";
   bar.querySelector("button").onclick = function () { okfReviewOnly = !okfReviewOnly; loadOkf(); };
   head.appendChild(bar);
+  refreshOkfBadge();
   renderOkfList(document.getElementById("okf-search").value);
+}
+
+// ── Knowledge curator: notifications, badge, suggestions ────────────
+
+var CURATOR_MODE_HELP = {
+  off: "Off – nothing is checked or added.",
+  suggest: "Suggest – proposals wait in 📖 Knowledge (💡 Suggestions) until you accept or reject them. Agents don't see them before.",
+  auto: "Auto – lasting knowledge is added right away, marked as unverified (⚪) until you check it.",
+};
+
+function updateCuratorHelp() {
+  var el = document.getElementById("curator-mode-help");
+  if (el) el.textContent = CURATOR_MODE_HELP[teamSettings.team_okf_curator] || "";
+}
+
+/** A notice from the knowledge curator (pushed by the server after a request). */
+function onCuratorNotice(d) {
+  var what = d.action === "suggested"
+    ? (d.update ? "suggests an update of" : "suggests a new concept:")
+    : (d.action === "updated" ? "updated" : "added");
+  var text = "\uD83E\uDD16 Knowledge curator " + what + " **" + d.title + "**" +
+    (d.action === "suggested" ? "" : " in the knowledge base (unverified)") +
+    " \u2013 from the " + (d.from || "answer") + " of " + (d.agent || "an agent") + ".";
+  if (typeof tabState !== "undefined" && tabState.active === d.session_id) {
+    var el = document.createElement("div");
+    el.className = "message activity curator-note";
+    el.innerHTML = renderMarkdown(text) + '<button class="curator-open">' +
+      (d.action === "suggested" ? "\uD83D\uDCA1 Review the suggestion" : "\uD83D\uDCD6 Open and check it") + "</button>";
+    el.querySelector(".curator-open").onclick = function () { openFromCurator(d); };
+    chatContainer.appendChild(el);
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+  }
+  showCuratorToast(d, text);
+  okfData = null;
+  if (document.getElementById("panel-okf").style.display !== "none") loadOkf();
+  else refreshOkfBadge();
+}
+
+function showCuratorToast(d, text) {
+  var wrap = document.getElementById("toast-wrap");
+  if (!wrap) {
+    wrap = document.createElement("div");
+    wrap.id = "toast-wrap";
+    document.body.appendChild(wrap);
+  }
+  var t = document.createElement("div");
+  t.className = "toast";
+  t.innerHTML = '<div class="toast-title">\uD83D\uDCD6 Knowledge base</div><div>' + renderMarkdown(text) + "</div>" +
+    '<div class="toast-actions"><button class="toast-open">' + (d.action === "suggested" ? "Review" : "Open") +
+    '</button><button class="toast-close" title="Close">\u2715</button></div>';
+  t.querySelector(".toast-open").onclick = function () { openFromCurator(d); t.remove(); };
+  t.querySelector(".toast-close").onclick = function () { t.remove(); };
+  wrap.appendChild(t);
+  setTimeout(function () { t.classList.add("fade"); setTimeout(function () { t.remove(); }, 600); }, 12000);
+}
+
+async function openFromCurator(d) {
+  if (window.innerWidth < 900 && !sidebar.classList.contains("open")) toggleSidebar();
+  switchSidebarTab("okf");
+  okfData = null;
+  await loadOkf();
+  if (d.action === "suggested") {
+    document.getElementById("okf-search").value = "";
+    renderOkfList("");
+    var card = document.querySelector('.okf-proposal[data-id="' + d.id + '"]');
+    if (card) { card.classList.add("open", "flash"); card.scrollIntoView({ block: "center" }); }
+  } else {
+    openOkfConcept(d.id);
+  }
+}
+
+/** Badge on 📖: suggestions + concepts agents added or changed that you haven't checked. */
+function okfPendingCount(data) {
+  if (!data) return 0;
+  return (data.proposals || []).length + data.concepts.filter(okfNeedsReview).length;
+}
+
+async function refreshOkfBadge() {
+  try {
+    if (!okfData) okfData = await (await fetch("/api/v1/okf")).json();
+  } catch (e) { return; }
+  var n = okfPendingCount(okfData), badge = document.getElementById("okf-badge");
+  if (!badge) return;
+  badge.hidden = !n;
+  badge.textContent = n > 99 ? "99+" : String(n);
+}
+
+function renderOkfProposals(container) {
+  var items = (okfData && okfData.proposals) || [];
+  if (!items.length) return;
+  var h = document.createElement("div");
+  h.className = "okf-section okf-proposals-head";
+  h.textContent = "\uD83D\uDCA1 Suggestions of the knowledge curator (" + items.length + ")";
+  container.appendChild(h);
+  items.forEach(function (p) {
+    var card = document.createElement("div");
+    card.className = "okf-proposal";
+    card.dataset.id = p.id;
+    var who = String(p.by || "").replace(/^curator:/, "");
+    var sources = (p.sources || []).map(function (s) {
+      var label = escapeHtml(s.title || s.resource);
+      return "<li>" + (/^https?:/.test(s.resource || "") ? '<a href="' + escapeHtml(s.resource) + '" target="_blank" rel="noopener">' + label + "</a>" : label) + "</li>";
+    }).join("");
+    card.innerHTML =
+      '<div class="okf-name">' + escapeHtml(p.title) + ' <span class="okf-type">' + (p.update ? "update" : "new") + "</span></div>" +
+      '<div class="okf-row-desc">' + escapeHtml(p.description) + "</div>" +
+      '<div class="okf-prop-meta">from the ' + escapeHtml(p.from || "answer") + " of " + escapeHtml(who) + " \u00B7 <code>" + escapeHtml(p.id) + "</code></div>" +
+      '<div class="okf-prop-body markdown-body">' + renderMarkdown(okfFootnotes(p.body)) +
+        (sources ? '<div class="okf-section">Sources</div><ul class="okf-sources">' + sources + "</ul>" : "") + "</div>" +
+      '<div class="okf-review-actions">' +
+        '<button class="okf-act" data-act="toggle">Preview</button>' +
+        '<button class="okf-act ok" data-act="accept">\u2713 Accept</button>' +
+        '<button class="okf-act" data-act="reject">\u2715 Reject</button></div>';
+    card.querySelector('[data-act="toggle"]').onclick = function () {
+      card.classList.toggle("open");
+      this.textContent = card.classList.contains("open") ? "Hide" : "Preview";
+    };
+    card.querySelector('[data-act="accept"]').onclick = function () { okfProposalAction("accept", p.id, this); };
+    card.querySelector('[data-act="reject"]').onclick = function () { okfProposalAction("reject", p.id, this); };
+    if (card.classList.contains("open")) card.querySelector('[data-act="toggle"]').textContent = "Hide";
+    container.appendChild(card);
+  });
+}
+
+async function okfProposalAction(action, id, btn) {
+  btn.disabled = true;
+  var res;
+  try {
+    res = await (await fetch(action === "accept" ? "/api/v1/okf/proposals/accept?id=" + encodeURIComponent(id)
+                                                  : "/api/v1/okf/proposals?id=" + encodeURIComponent(id),
+                             { method: action === "accept" ? "POST" : "DELETE" })).json();
+  } catch (e) { res = { status: "error", message: String(e) }; }
+  if (res.status !== "ok") { alert(res.message || "Failed: " + res.status); btn.disabled = false; return; }
+  okfData = null;
+  await loadOkf();
+  if (action === "accept") openOkfConcept(id);
 }
 
 /** Added or changed by an agent and not yet checked by you. */
@@ -348,8 +497,14 @@ function renderOkfList(query) {
     if (okfReviewOnly && !okfNeedsReview(c)) return false;
     return !q || (c.title + " " + c.description + " " + c.tags.join(" ") + " " + c.id).toLowerCase().indexOf(q) >= 0;
   });
-  if (!concepts.length) { list.innerHTML = '<p class="okf-empty">No matching concept.</p>'; return; }
   list.innerHTML = "";
+  if (!q) renderOkfProposals(list);
+  if (!concepts.length) {
+    list.insertAdjacentHTML("beforeend", '<p class="okf-empty">' + (okfData.concepts.length || q
+      ? "No matching concept."
+      : "The knowledge base is empty. It grows while you use the agents: the \uD83E\uDD16 knowledge curator suggests what is worth keeping.") + "</p>");
+    return;
+  }
   var order = Object.keys(OKF_DIR_LABELS);
   okfData.directories.slice().sort(function (a, b) {
     var ia = order.indexOf(a), ib = order.indexOf(b);
@@ -920,6 +1075,7 @@ function handleServerMessage(data) {
   }
 
   if (data.type === "inspect") { onInspectEvent(data.event); return; }
+  if (data.type === "okf_curator") { onCuratorNotice(data); return; }
   if (data.type === "team")  { handleTeamUpdate(data); return; }
   if (data.type === "plan")  { handleTeamPlan(data.steps || []); return; }
   if (data.type === "board") { handleTeamBoard(data); return; }
@@ -1905,10 +2061,10 @@ function resetTeamSettings() {
   renderTeamControls();
 }
 
-/** Settings to send with a message – only for agents that have team controls. */
+/** Settings to send with a message (session-state delta, validated by the server). */
 function teamSettingsPayload() {
-  var meta = agents.find(function (a) { return a.id === selectedAgentId; });
-  return (meta && meta.team_controls && meta.team_controls.length) ? teamSettings : null;
+  // Always sent: the knowledge curator setting applies to every agent.
+  return teamSettings;
 }
 
 function renderTeamControls() {
@@ -1924,6 +2080,7 @@ function renderTeamControls() {
   document.querySelectorAll(".team-controls input[data-tool]").forEach(function (cb) {
     cb.checked = tools.indexOf(cb.dataset.tool) >= 0;
   });
+  updateCuratorHelp();
 }
 
 (function initTeamControls() {
@@ -2709,7 +2866,7 @@ function stateCategory(key) {
   if (key.indexOf("temp:") === 0) return ["temp", "temp: – this request only"];
   if (key.indexOf("user:") === 0) return ["user", "user: – all sessions of the user"];
   if (key.indexOf("app:") === 0) return ["app", "app: – all users of the app"];
-  if (/^team_(max_|spawn_|handoff_mode|external_mode|okf_mode)/.test(key)) return ["settings", "your settings (sent with each message)"];
+  if (/^team_(max_|spawn_|handoff_mode|external_mode|okf_mode|okf_curator)/.test(key)) return ["settings", "your settings (sent with each message)"];
   return ["session", "session"];
 }
 
@@ -2988,4 +3145,5 @@ function formatFileSize(bytes) {
 
 // ── Boot ────────────────────────────────────────────────────
 
-loadAgents().then(connect);
+loadAgents().then(connect).then(refreshOkfBadge);
+setInterval(function () { okfData = document.getElementById("panel-okf").style.display !== "none" ? okfData : null; refreshOkfBadge(); }, 120000);

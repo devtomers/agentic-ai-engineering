@@ -18,7 +18,8 @@ from app.agent_repo.team_structure import topology
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
 from app.context.okf import get_bundle
-from app.context.okf.okf_editor import remove_concept, verify_concept
+from app.context.okf.okf_editor import (
+    accept_proposal, curator_writes_today, list_proposals, reject_proposal, remove_concept, verify_concept)
 from app.context.rag.rag_engine_handler import RAG_PREFIX, rag_engine_handler
 from app.handlers.agent_team_app import app_name_for
 from app.handlers.agent_team_handler import TITLE_KEY
@@ -297,8 +298,13 @@ async def get_memories(
 
 @agent_router.get("/okf")
 async def get_okf() -> dict:
-    """The OKF bundle: metadata, directories and every concept (short form, trust, links)."""
-    return get_bundle().graph()
+    """The OKF bundle: metadata, directories, every concept (short form, trust, links), the
+    knowledge curator's pending suggestions and its settings."""
+    graph = get_bundle().graph()
+    graph["proposals"] = await asyncio.to_thread(list_proposals)
+    graph["curator"] = {"default_mode": config.OKF_CURATOR_MODE, "max_per_day": config.OKF_CURATOR_MAX_PER_DAY,
+                        "today": await asyncio.to_thread(curator_writes_today)}
+    return graph
 
 
 @agent_router.get("/okf/concept")
@@ -315,6 +321,18 @@ async def get_okf_concept(id: str = Query(..., description="Concept id, e.g. con
 async def verify_okf_concept(id: str = Query(..., description="Concept id")) -> dict:
     """Mark a concept as checked by you (trust: human-reviewed). Stored in the learned layer."""
     return await asyncio.to_thread(verify_concept, id)
+
+
+@agent_router.post("/okf/proposals/accept")
+async def accept_okf_proposal(id: str = Query(..., description="Concept id of the suggestion")) -> dict:
+    """Accept a suggestion of the knowledge curator: it becomes a (still unverified) concept."""
+    return await asyncio.to_thread(accept_proposal, id)
+
+
+@agent_router.delete("/okf/proposals")
+async def reject_okf_proposal(id: str = Query(..., description="Concept id of the suggestion")) -> dict:
+    """Reject (discard) a suggestion of the knowledge curator."""
+    return await asyncio.to_thread(reject_proposal, id)
 
 
 @agent_router.delete("/okf/concept")

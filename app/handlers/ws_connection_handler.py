@@ -8,6 +8,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from app.agent_repo.team_controls import sanitize_settings
 from app.config import DEFAULT_AGENT_ID
+from app.handlers import notifier
 from app.handlers.agent_team_handler import AgentTeamHandler
 from app.handlers.session_handler import session_handler
 from app.telemetry import chat_request_span
@@ -49,6 +50,9 @@ class WebSocketConnectionHandler:
                             (live team overview, see event_presenter)
           Server → Client:  {"type": "inspect", "event": {...}}   (raw event for the Inspector,
                             see inspector.inspect_event)
+          Server → Client:  {"type": "okf_curator", "action": "suggested|added|updated", "id": "...",
+                             "title": "...", "from": "...", "agent": "...", "session_id": "..."}
+                            (knowledge curator, after a request – see okf_curator.py)
           Server → Client:  {"type": "done"}
           Server → Client:  {"type": "error", "author": "system", "content": "..."}
 
@@ -63,6 +67,8 @@ class WebSocketConnectionHandler:
         # sessions persist across reconnections (and restarts with a persistent backend).
         handler = AgentTeamHandler(session_handler)
         logger.info("WebSocket connected", connection_id=connection_id)
+        # Background notifications (knowledge curator) reach every open tab.
+        notifier.subscribe(connection_id, ws.send_json)
 
         try:
             while True:
@@ -107,6 +113,7 @@ class WebSocketConnectionHandler:
                 pass
         finally:
             self._active_connections.pop(connection_id, None)
+            notifier.unsubscribe(connection_id)
 
     async def _send_ready(self, ws: WebSocket, handler: AgentTeamHandler, session, is_new: bool) -> None:
         await ws.send_json({

@@ -173,6 +173,13 @@ OKF_LEARNED_PREFIX: str = os.getenv("OKF_LEARNED_PREFIX", "okf/").strip("/") + "
 OKF_LEARNED_DIR: str = os.getenv("OKF_LEARNED_DIR", "data/okf_learned")
 # How often (seconds) an instance checks the learned layer for changes by other instances.
 OKF_REFRESH_SECONDS: int = int(os.getenv("OKF_REFRESH_SECONDS", "30"))
+# Knowledge curator (all agents): after an answer that used outside knowledge (course
+# documents, web, external agent, uploaded file) an LLM decides whether it holds lasting
+# knowledge the bundle lacks. "off" | "suggest" (you accept in 📖 Knowledge) | "auto"
+# (added as unverified). Default for the 🎛️ Settings box; at most N concepts per day.
+OKF_CURATOR_MODE: str = os.getenv("OKF_CURATOR_MODE", "suggest").lower()
+OKF_CURATOR_MAX_PER_DAY: int = int(os.getenv("OKF_CURATOR_MAX_PER_DAY", "10"))
+OKF_CURATOR_MODEL: str = os.getenv("OKF_CURATOR_MODEL", DEFAULT_LLM_MODEL)
 
 # Evaluation (🧪 Evals page): eval sets in EVALS_PATH/<agent>/*.evalset.json, results
 # in gs://<bucket>/<EVAL_RESULTS_PREFIX> (or EVAL_RESULTS_DIR when OKF_LEARNED_STORE=local).

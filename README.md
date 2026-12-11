@@ -104,7 +104,7 @@ Plus single agents for everyday tasks – **Welcome** (also answers questions ab
 - **🗺 Topology** – the full ADK agent tree of a team: types, models, tools, guards, graph edges.
 - **🔍 Inspector** – every raw ADK event, the session state and a timeline.
 - **🎛️ Settings** – how far the teams may go: *Off*, *Ask me* or *Auto*, each with a limit per request (worker calls, new specialists, peer handoffs, calls to external agents, new knowledge-base concepts). With *Ask me* the run pauses for your approval.
-- **📖 Knowledge** – the knowledge base grows: agents propose new concepts, you check, keep or remove them.
+- **📖 Knowledge** – the knowledge base grows by itself: a background **knowledge curator** watches every agent's answers, suggests or adds new concepts and notifies you (chat line, pop-up, badge on 📖); you accept, check or remove them.
 - **🧪 Evals** – run the ADK eval sets and see scores, tool calls, judge verdicts and the history as charts (`/evals`).
 - **❓ Manual** – every function of the web app on one page (`/manual`, source `app/ui/manual.html`).
 
@@ -237,27 +237,50 @@ curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "C
 
 ### 6.4 Knowledge base (OKF)
 
-A second, free knowledge source: a small bundle in the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) (OKF v0.3) in `app/knowledge/okf/` – linked Markdown concepts with YAML frontmatter, sources and trust levels.
+A second, free knowledge source in the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) (OKF v0.3) – linked Markdown concepts with YAML frontmatter, sources and trust levels. **It starts empty and only holds what the app learns while running.**
 
 | | RAG (6.3) | OKF |
 |---|---|---|
-| Content | the full course PDFs in chunks | curated, linked concepts (lecture concepts, workflow patterns, course, this project) |
+| Content | the full course PDFs in chunks | short, linked concepts learned at runtime (lecture concepts, workflow patterns, course, this project) |
 | Finding things | semantic search (embeddings) | search titles/tags, open a concept, follow its links (*progressive context loading*) |
-| Where | RAG Engine (~2.5 CHF/day) | Markdown files in the image – free, works offline |
-| Provenance | document name | `sources` with footnotes, trust level (`generated` / `verified`) |
+| Where | RAG Engine (~2.5 CHF/day) | Markdown files in `gs://<bucket>/okf/` – free |
+| Provenance | document name | `sources` with footnotes, who wrote it, trust level (`generated` / `verified`) |
 
-The agents use three function tools (`app/agent_repo/tools/okf_tools.py`): `okf_search`, `okf_read` (a concept with its links and backlinks) and `okf_browse` (a directory index). Welcome, Course Expert and Tutor check the knowledge base first and the course documents for details. **📖 Knowledge** in the sidebar lets you browse and read the concepts (`GET /api/v1/okf`).
+The agents use three function tools (`app/agent_repo/tools/okf_tools.py`): `okf_search`, `okf_read` (a concept with its links and backlinks) and `okf_browse` (a directory index). Welcome, Course Expert and Tutor check the knowledge base first and the course documents for the rest. **📖 Knowledge** in the sidebar lets you browse, read and review the concepts (`GET /api/v1/okf`).
 
-**Not in the public repository:** `concepts/`, `workflows/` and `course/` are written from the course material, so they are git-ignored. `.gcloudignore` still uploads them to Cloud Build, so the deployed app has the whole bundle. A fresh clone has only `project/` (how this app works); the app runs with it.
+**Nothing of it is in git:** `app/knowledge/okf/` holds only the empty bundle (`index.md`, `log.md`); every concept lives in the bucket.
 
-**The knowledge base grows.** The Course Expert proposes a concept when it had to look something up in the course documents that the knowledge base lacked; the Researcher does so when you ask it to save a result. Both use `okf_propose` (`app/context/okf/okf_editor.py`):
+**The knowledge base grows by itself – the knowledge curator** (`app/context/okf/okf_curator.py`):
 
-- **🎛️ Settings › Knowledge base** – *Off*, *Ask me* (default: the run pauses for your approval) or *Auto*, max. concepts per request (`TEAM_OKF_MODE`, `TEAM_MAX_OKF`).
-- New concepts need sources and start as `unverified` with `generated.by: agent:<name>`. An update of an existing concept drops its `verified` entries. Every change is noted in `log.md`.
-- **📖 Knowledge** marks them 🆕 (added) or ✏️ (changed); **⚪ To review** lists the unchecked ones. **✓ Mark as checked** sets `human-reviewed`, **🗑 Remove** deletes an added concept, **↺ Revert** restores the original.
+```text
+any agent or team answers ──▶ used outside knowledge?  (course documents, web search,
+        (all 13 apps)          external agent KARP / Summary Critic, uploaded file)
+                                   │ no → nothing to do
+                                   ▼ yes – in the background, the answer is not delayed
+                     curator LLM: question + answer + material + existing concepts
+                        ├─ none   – small talk, personal facts (→ Memory), one-off work, already known
+                        ├─ new    – a short concept with sources
+                        └─ update – a complete better version of an existing concept
+                                   ▼
+          Suggest: 💡 suggestion in 📖 Knowledge ── you ✓ Accept / ✕ Reject
+          Auto:    added right away as ⚪ unverified ── you ✓ Mark as checked / 🗑 Remove
+                                   ▼
+          notification: line in the chat, pop-up (Review / Open), red badge on 📖
+```
+
+- `OkfCuratorPlugin` is an ADK plugin on every app (`after_run_callback`, like the memory writer). It reads the events of the request: tool responses of `search_course_documents`, `google_search_agent`, `ask_karp`, `ask_summary_critic`, Google Search grounding and uploaded files. Without such material it costs nothing; otherwise one Gemini call with a JSON schema decides.
+- **🎛️ Settings › 🤖 Knowledge curator (all agents)** – *Off*, *Suggest* (default) or *Auto* (`OKF_CURATOR_MODE`), at most `OKF_CURATOR_MAX_PER_DAY` (10) per day; the 📖 panel shows the mode and today's count.
+- Suggestions wait in `_proposals/` of the learned layer – agents don't see them until you accept. The server pushes `{"type": "okf_curator", …}` over the WebSocket to every open tab (`app/handlers/notifier.py`).
+- API: `GET /api/v1/okf` (with `proposals`), `POST /okf/proposals/accept?id=`, `DELETE /okf/proposals?id=`, `POST /okf/verify?id=`, `DELETE /okf/concept?id=`.
+
+**On request:** the Course Expert and the Researcher can also add a concept themselves with `okf_propose` – e.g. when you say "save this to the knowledge base":
+
+- **🎛️ Settings › Knowledge base – on request** – *Off*, *Ask me* (default: the run pauses for your approval) or *Auto*, max. concepts per request (`TEAM_OKF_MODE`, `TEAM_MAX_OKF`).
+- New concepts need sources and start as `unverified` with `generated.by: agent:<name>` (or `curator:<agent>`, with `from:` where the knowledge came from). An update of an existing concept drops its `verified` entries. Every change is noted in `log.md`.
+- **📖 Knowledge** shows the 💡 suggestions on top and marks concepts 🆕 (added) or ✏️ (changed); **⚪ To review** lists the unchecked ones; the badge on 📖 counts suggestions + unchecked concepts. **✓ Mark as checked** sets `human-reviewed`, **🗑 Remove** deletes an added concept, **↺ Revert** restores the original.
 - Storage: a *learned layer* on top of the bundle in the image, in `gs://<bucket>/okf/` (`OKF_LEARNED_STORE=gcs`, shared by local and Cloud Run, survives deploys) or `data/okf_learned/` (`local`). Never in git. Other instances pick up changes within `OKF_REFRESH_SECONDS`.
 
-**Adding knowledge by hand:** add a `.md` file with frontmatter, link it from related concepts and the directory's `index.md`, note it in `log.md`, restart the app. `OKF_PATH` points to another bundle.
+**Adding knowledge by hand:** upload a `.md` file with frontmatter to `gs://<bucket>/okf/<directory>/<name>.md` – every instance picks it up within `OKF_REFRESH_SECONDS`, no deploy. Or add it to `app/knowledge/okf/` (link it from the directory's `index.md`, note it in `log.md`) and restart/redeploy. `OKF_PATH` points to another bundle.
 
 ### 6.5 Memory
 
@@ -304,17 +327,17 @@ ADK emits OpenTelemetry spans for every agent run, model call and tool call; `ap
 | File | What it is |
 |---|---|
 | `evals/course_expert/agent.py` | `root_agent` = the real Course Expert (nothing copied) |
-| `evals/course_expert/course_expert_course.evalset.json` | **Eval set** ([`EvalSet`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_set.py)) with two **eval cases** ([`EvalCase`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_case.py)) about the course |
+| `evals/course_expert/course_expert_course.evalset.json` | **Eval set** ([`EvalSet`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_set.py)) with two **eval cases** ([`EvalCase`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_case.py)) about the course – **not in git** (course content); `.gcloudignore` uploads it to Cloud Build |
 | `evals/course_expert/test_config.json` | metrics and thresholds for `adk eval` |
 
-**The cases** – each stores the question, the **expected tool call**, a **reference answer** and **rubrics** for the LLM judge:
+**The cases** – each stores the question, the expected tool call, a reference answer and rubrics for the LLM judge (the key facts of the answer, cites its source, searches the course material, uses course tools only):
 
-| Case | Question | Expected tool call | Rubrics |
-|---|---|---|---|
-| `graph_workflow` | *What is a graph-based workflow in Google ADK, and how does it route and join branches?* – a lecture pattern this app demonstrates (🕸️ Report Graph) | `okf_read("workflows/graph-based-workflow")` | directed graph in code, `Event(route=…)`, `JoinNode`, cites source; reads the concept, course tools only |
-| `exam` | *How is the exam of the course organised: how long is it, what kind of questions, and which aids are allowed?* | `okf_read("course/exam")` | key facts, cites source; reads the concept, course tools only |
+| Case | Topic |
+|---|---|
+| `graph_workflow` | a workflow pattern of the lecture that this app demonstrates (🕸️ Report Graph) |
+| `exam` | how the course exam is organised |
 
-Both are answered from the course part of the knowledge base (`workflows/`, `course/`), which is git-ignored – in a fresh clone without it the cases fail. The deployed app has it (`.gcloudignore`).
+The knowledge base starts empty, so the Course Expert answers from the course documents (RAG). The default metrics (`test_config.json`) are the three LLM-judge metrics: the search queries vary, so an exact tool trajectory is not a fair measure – tick it on the page to see it anyway.
 
 **🧪 Evals page (in the app, also on Cloud Run):** header → **🧪 Evals** (`/evals`).
 
@@ -324,21 +347,18 @@ Both are answered from the course part of the knowledge base (`workflows/`, `cou
 
 **Result:** pass/fail, a bar per metric against its threshold, effort (duration, tokens, LLM and tool calls), expected vs. actual tool calls, answer vs. reference and the judge's rationale per rubric. **History:** one small chart per metric over all runs (threshold dashed, click a point to open that run) or a table. Runs are stored in `gs://<bucket>/evals/history/` (`EVAL_RESULTS_PREFIX`; locally `data/eval_history/` with `OKF_LEARNED_STORE=local`). Code: `app/evaluation/eval_runner.py`, `app/ui/evals.html`.
 
-**Latest result** (11 Dec 2026, both cases, 1 run each, judge `gemini-3.5-flash`) – **1 of 2 passed**:
+**Latest result** (11 Dec 2026, both cases, 1 run each, default metrics, judge `gemini-3.5-flash`, empty knowledge base) – **✓ 2 of 2 passed**:
 
-<p align="center"><img src="docs/evals-result.png" width="720" alt="Eval result: graph_workflow passed, exam failed on response match only"></p>
+<p align="center"><img src="docs/evals-result.png" width="720" alt="Eval result: both cases passed all three LLM-judge metrics"></p>
 
 | Metric | Threshold | `graph_workflow` | `exam` |
 |---|---|---|---|
-| Tool trajectory (`IN_ORDER`) | 1.0 | 1.00 ✓ | 1.00 ✓ |
-| Tool parameters | 1.0 | 1.00 ✓ | 1.00 ✓ |
-| Response match (ROUGE-1) | 0.35 | 0.36 ✓ | **0.27 ✗** |
 | Answer correct (LLM judge) | 0.8 | 1.00 ✓ | 1.00 ✓ |
 | Answer rubrics (LLM judge) | 0.8 | 1.00 ✓ | 1.00 ✓ |
 | Tool-use rubrics (LLM judge) | 0.8 | 1.00 ✓ | 1.00 ✓ |
-| Effort | – | 11.7 s · 27,825 tokens · 4 tool calls | 8.9 s · 8,985 tokens · 3 tool calls |
+| Effort | – | 8.3 s · 8,677 tokens · 2 tool calls | 8.0 s · 12,466 tokens · 3 tool calls |
 
-In both cases the agent searched the knowledge base, read the expected concept and also searched the course documents (extra calls are allowed with `IN_ORDER`). Every answer fact and rubric was judged correct. `exam` fails only on **ROUGE-1**: the answer adds details from the slides (sample questions, project deadline), so its word overlap with the short reference drops below 0.35. This is the known weakness of word-overlap metrics – the LLM judge rates the same answer as correct. The judge metrics can take a few minutes when the judge model is rate-limited (429 retries).
+The knowledge base was empty, so in both cases the agent first searched it (`okf_search`, no hit) and then the course documents (`search_course_documents`), and cited them. The judge metrics can take a few minutes when the judge model is rate-limited (429 retries).
 
 **ADK web UI:**
 
@@ -557,7 +577,7 @@ app/
   context/                sessions, artifacts, memory, RAG, OKF (+ learned layer, okf_editor.py)
   evaluation/             eval runner for the 🧪 Evals page (ADK LocalEvalService, history)
   handlers/               WebSocket chat, event presenter, inspector, progress plugin
-  knowledge/okf/          OKF knowledge base (course parts not in git)
+  knowledge/okf/          empty OKF bundle (index.md, log.md) – concepts are learned at runtime (bucket)
   mcp_server/             MCP server at /mcp
   ui/                     chat UI (HTML/CSS/JS), manual.html, evals.html
 deploy/                   Dockerfile, Cloud Build, Cloud Run service, deploy/README.md

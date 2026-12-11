@@ -60,7 +60,7 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 
 🧠 **Memory:** I read your shared memory and add what I learn about you.
 
-📖 **The knowledge base grows:** what I had to look up in the course documents I propose as a new concept with `okf_propose` – after your OK (**🎛️ Settings › Knowledge base**). You check, keep or remove it in **📖 Knowledge**.
+📖 **The knowledge base grows:** it starts empty – the knowledge curator learns from my answers (**🎛️ Settings › 🤖 Knowledge curator**). Say "save this to the knowledge base" and I add a concept myself. You check, keep or remove them in **📖 Knowledge**.
 
 *Try:* "Which workflow types does the lecture distinguish?\"""",
 

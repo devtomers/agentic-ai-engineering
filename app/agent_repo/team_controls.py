@@ -12,7 +12,8 @@ Controlled behaviour:
   - External agents (A2A):           mode off / ask / auto, max calls per request
                                      (a call sends data to another organisation)
   - Knowledge base (OKF):            mode off / ask / auto, max new or updated
-                                     concepts per request
+                                     concepts per request (okf_propose)
+  - Knowledge curator (all agents):  off / suggest / auto (okf_curator.py)
 
 "ask" uses ADK's tool confirmation: the run stops, the UI shows Approve / Reject,
 and the answer resumes the run.
@@ -36,6 +37,8 @@ MAX_HANDOFFS = "team_max_handoffs"
 EXTERNAL_MODE = "team_external_mode"
 MAX_EXTERNAL = "team_max_external"
 OKF_MODE = "team_okf_mode"
+CURATOR_MODE = "team_okf_curator"
+CURATOR_MODES = ("off", "suggest", "auto")
 MAX_OKF = "team_max_okf"
 
 # Per-request counters ("temp:" state is not persisted between requests).
@@ -64,6 +67,7 @@ def default_settings() -> dict[str, Any]:
         MAX_EXTERNAL: config.TEAM_MAX_EXTERNAL,
         OKF_MODE: config.TEAM_OKF_MODE,
         MAX_OKF: config.TEAM_MAX_OKF,
+        CURATOR_MODE: config.OKF_CURATOR_MODE if config.OKF_CURATOR_MODE in CURATOR_MODES else "off",
     }
 
 
@@ -72,6 +76,8 @@ def sanitize_settings(raw: dict | None) -> dict[str, Any]:
     settings = default_settings()
     for key, value in (raw or {}).items():
         if key in _MODE_SETTINGS and value in MODES:
+            settings[key] = value
+        elif key == CURATOR_MODE and value in CURATOR_MODES:
             settings[key] = value
         elif key in _LIMITS:
             try:

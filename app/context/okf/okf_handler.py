@@ -316,18 +316,33 @@ def _learned_store_name() -> str:
     return get_store().describe()
 
 
+PROPOSALS_DIR = "_proposals/"
+_proposals: dict[str, str] = {}
+
+
 def _read_bundle() -> OkfBundle:
     global _fingerprint, _checked_at
     from app.context.okf.okf_store import get_store
     store = get_store()
+    global _proposals
     try:
-        learned = store.files()
+        files = store.files()
         _fingerprint = store.fingerprint()
     except Exception as e:  # the seed bundle still works without the learned layer
         logger.warning("OKF learned layer could not be read", error=str(e))
-        learned = {}
+        files = {}
     _checked_at = time.monotonic()
+    # Suggestions of the knowledge curator wait in _proposals/ – not part of the bundle
+    # (agents don't see them) until you accept them in 📖 Knowledge.
+    _proposals = {p[len(PROPOSALS_DIR):]: t for p, t in files.items() if p.startswith(PROPOSALS_DIR)}
+    learned = {p: t for p, t in files.items() if not p.startswith(PROPOSALS_DIR)}
     return OkfBundle(config.OKF_PATH, learned)
+
+
+def get_proposals() -> dict[str, str]:
+    """Pending suggestions of the knowledge curator: path (``<concept id>.md``) -> file text."""
+    get_bundle()
+    return dict(_proposals)
 
 
 def get_bundle() -> OkfBundle:

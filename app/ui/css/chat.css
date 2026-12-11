@@ -2223,3 +2223,35 @@ body.tp-resizing { cursor: col-resize; user-select: none; }
 .okf-fn { font-size: 0.7rem; color: var(--muted); margin-top: 6px; }
 
 .session-info #manual-btn, .session-info #evals-btn { text-decoration: none; display: inline-block; }
+
+
+/* ── Knowledge curator: badge, notices, suggestions ─────────── */
+.sidebar-nav-btn { position: relative; }
+.nav-badge {
+  margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: #dc3c3d; color: #fff; font-size: 0.68rem; font-weight: 700; line-height: 18px; text-align: center;
+}
+.message.activity.curator-note { border-left-color: #257de0; }
+.curator-open, .toast-actions button {
+  margin-top: 4px; font: inherit; font-size: 0.75rem; padding: 3px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+}
+.curator-open:hover, .toast-open:hover { border-color: var(--primary); color: var(--primary); }
+#toast-wrap { position: fixed; top: 112px; right: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+.toast {
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid #257de0; border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.12); padding: 10px 12px; font-size: 0.8rem; transition: opacity 0.5s;
+}
+.toast p { margin: 2px 0; }
+.toast.fade { opacity: 0; }
+.toast-title { font-weight: 700; margin-bottom: 2px; }
+.toast-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.okf-curator-line { margin-top: 6px; font-size: 0.72rem; color: var(--muted); }
+.okf-curator-line a { color: var(--primary); }
+.okf-proposal { border: 1px dashed #257de0; border-radius: 10px; padding: 8px 10px; margin: 6px 0; background: #f5f9ff; }
+.okf-proposal.flash { animation: okf-flash 1.6s ease 2; }
+@keyframes okf-flash { 50% { background: #dbeafe; } }
+.okf-prop-meta { font-size: 0.7rem; color: var(--muted); margin-top: 3px; word-break: break-all; }
+.okf-prop-body { display: none; font-size: 0.8rem; margin-top: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
+.okf-proposal.open .okf-prop-body { display: block; }
+.okf-proposal .okf-review-actions { margin-top: 6px; }

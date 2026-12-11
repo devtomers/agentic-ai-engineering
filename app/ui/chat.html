@@ -50,7 +50,7 @@
           <span class="nav-icon">🗂️</span><span class="nav-label">RAG Docs</span>
         </button>
         <button class="sidebar-nav-btn" data-tab="okf" id="okf-tab-btn" onclick="switchSidebarTab('okf')" title="Knowledge base in the Open Knowledge Format (OKF)">
-          <span class="nav-icon">📖</span><span class="nav-label">Knowledge (OKF)</span>
+          <span class="nav-icon">📖</span><span class="nav-label">Knowledge (OKF)</span><span class="nav-badge" id="okf-badge" hidden title="Suggestions and new concepts waiting for your review"></span>
         </button>
         <button class="sidebar-nav-btn" data-tab="team" id="team-tab-btn" onclick="switchSidebarTab('team')" style="display:none" title="Settings of the selected team or agent">
           <span class="nav-icon">🎛️</span><span class="nav-label">Settings</span>
@@ -121,7 +121,7 @@
         <div class="current-agent-badge" id="team-agent-badge"></div>
         <div class="team-controls">
           <p class="team-help" id="team-help-apply">Settings of the selected agent are highlighted. All settings are saved in your browser and apply from your next message to every agent named in a box.</p>
-          <p class="team-note" id="team-none" hidden>This agent works alone – none of these settings affect it. They apply to the agents named in each box.</p>
+          <p class="team-note" id="team-none" hidden>This agent works alone – only the knowledge curator affects it. The other boxes apply to the agents named in them.</p>
 
           <section class="team-section" data-control="worker_calls">
             <h3>Level 3 · Dynamic planning</h3>
@@ -168,9 +168,18 @@
             <button class="link-btn" onclick="showAgentCard('karp')">Show KARP's agent card</button>
           </section>
 
+          <section class="team-section" data-control="curator">
+            <h3>🤖 Knowledge curator (all agents)</h3>
+            <p class="team-help">After an answer that used the course documents, the web, an external agent or an uploaded file, a curator checks in the background whether it holds lasting knowledge the knowledge base lacks – and tells you in the chat.</p>
+            <div class="mode-switch" data-setting="team_okf_curator">
+              <button data-mode="off">Off</button><button data-mode="suggest">Suggest</button><button data-mode="auto">Auto</button>
+            </div>
+            <p class="team-help" id="curator-mode-help"></p>
+          </section>
+
           <section class="team-section" data-control="okf">
-            <h3>📖 Knowledge base (OKF)</h3>
-            <p class="team-help">May agents add new concepts to the knowledge base? New concepts stay marked as unverified until you check them in 📖 Knowledge.</p>
+            <h3>📖 Knowledge base (OKF) – on request</h3>
+            <p class="team-help">May the Course Expert and the Researcher add a concept themselves (e.g. when you say “save this to the knowledge base”)? New concepts stay unverified until you check them in 📖 Knowledge.</p>
             <div class="mode-switch" data-setting="team_okf_mode">
               <button data-mode="off">Off</button><button data-mode="ask">Ask me</button><button data-mode="auto">Auto</button>
             </div>

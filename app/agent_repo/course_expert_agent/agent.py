@@ -24,9 +24,9 @@ def create_course_expert_agent(
     )
 
 
-# The standalone agent talks to you directly, so it reads the shared memory – and it lets the
-# knowledge base grow: what it had to find in the course documents becomes a concept
-# (okf_propose; 🎛️ Settings › Knowledge base decides whether it asks you first).
+# The standalone agent talks to you directly, so it reads the shared memory – and adds a
+# concept to the knowledge base when you ask for it (okf_propose; 🎛️ Settings › Knowledge
+# base decides whether it asks you first). Everything else the knowledge curator learns.
 course_expert_agent = create_course_expert_agent(
     extra_instruction=COURSE_EXPERT_OKF_INSTRUCTION,
     extra_tools=[preload_memory, okf_propose],

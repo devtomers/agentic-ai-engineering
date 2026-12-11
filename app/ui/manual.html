@@ -198,15 +198,22 @@
 
     <section id="okf">
       <h2>10. 📖 Knowledge (OKF) – the knowledge base</h2>
-      <p>About 26 short, linked concepts in the <i>Open Knowledge Format</i>: the lecture’s concepts, the workflow patterns, course organisation and exam, and how this project works. Agents use it before the course documents – it is fast, free and always available.</p>
+      <p>Short, linked concepts in the <i>Open Knowledge Format</i>. <b>It starts empty</b> and only holds what the app learns while running – lecture concepts, workflow patterns, course organisation and how this app works. Agents check it before the course documents – it is fast and free.</p>
       <ul>
         <li>The list is grouped by directory (Concepts, Workflows, Course, Project). The search box filters titles, tags and descriptions.</li>
         <li>Click a concept to read it: type, tags, <b>trust level</b> (<i>unverified</i> = written by an LLM, not yet checked by a person), sources with footnotes, and the concepts it <b>links to</b> and is <b>linked from</b>. Links in the text open the target concept.</li>
         <li>In the chat, 📖 status lines show when an agent searches or reads a concept.</li>
       </ul>
-      <h3>The knowledge base grows</h3>
+      <h3>The knowledge base grows by itself – the knowledge curator</h3>
       <ul>
-        <li>The <b>Course Expert</b> proposes a new concept when it had to look something up in the course documents that the knowledge base didn’t have. The <b>Researcher</b> does so when you ask it to save a result. With <b>Ask me</b> (<a href="#settings">Settings</a>) you approve each one in the chat.</li>
+        <li>After every answer of <b>any agent or team</b> that used the course documents, a web search, an external agent or an uploaded file, the <b>🤖 knowledge curator</b> checks in the background whether it holds lasting knowledge the knowledge base lacks. Small talk, facts about you (those go to Memory) and one-off work are skipped.</li>
+        <li><b>Suggest</b> (default): a <b>💡 suggestion</b> appears at the top of 📖 Knowledge – <b>Preview</b>, <b>✓ Accept</b> or <b>✕ Reject</b>. Agents don’t use it before you accept. <b>Auto</b>: the concept is added right away, marked ⚪ unverified. Switch it in <a href="#settings">Settings › 🤖 Knowledge curator</a>.</li>
+        <li>You are notified: a line in the chat (“🤖 Knowledge curator suggests …” with a button), a pop-up at the top right (<b>Review</b> / <b>Open</b>) and a <b>red badge</b> on 📖 Knowledge with the number of suggestions and unchecked concepts.</li>
+        <li>The 📖 panel shows the curator’s mode and how many concepts it wrote today (max. 10 per day).</li>
+      </ul>
+      <h3>Adding and checking concepts</h3>
+      <ul>
+        <li>On request: tell the <b>Course Expert</b> or the <b>Researcher</b> “save this to the knowledge base”. With <b>Ask me</b> (<a href="#settings">Settings › Knowledge base – on request</a>) you approve it in the chat.</li>
         <li>Added concepts are marked 🆕, changed ones ✏️, unchecked ones ⚪. <b>⚪ To review</b> above the list shows only those; <b>Show all</b> goes back.</li>
         <li>In a concept: <b>✓ Mark as checked</b> (trust becomes <i>human-reviewed</i>), <b>🗑 Remove</b> (an added concept), <b>↺ Revert to original</b> (a changed one) or <b>Withdraw my check</b>.</li>
         <li>🌱 shows how many concepts agents have added or changed. They are kept in the bucket, so the local app and the online version share them.</li>
@@ -222,7 +229,8 @@
         <tr><td>Level 4 · Dynamic team building</td><td>May the Orchestrator create new specialists? <b>Off / Ask me / Auto</b>, max. per request, which tools they may get (web search, course documents, uploaded files)</td><td>Ask me · 2 · web + course docs</td></tr>
         <tr><td>Level 5 · Self-organizing team</td><td>May Peer Team members hand work to each other? Off / Ask me / Auto, max. handoffs per request</td><td>Auto · 6</td></tr>
         <tr><td>🌐 External agents (A2A)</td><td>May agents send text to an external agent (KARP; Summary Critic)? Off / Ask me / Auto, max. calls per request. <b>Show KARP’s agent card</b> shows what KARP offers.</td><td>Ask me · 2</td></tr>
-        <tr><td>📖 Knowledge base (OKF)</td><td>May the Course Expert and the Researcher add concepts to the knowledge base? Off / Ask me / Auto, max. new concepts per request.</td><td>Ask me · 2</td></tr>
+        <tr><td>🤖 Knowledge curator (all agents)</td><td>Checks answers that used outside knowledge and adds lasting knowledge to the knowledge base. Off / <b>Suggest</b> (you accept in 📖) / Auto (added as unverified).</td><td>Suggest</td></tr>
+        <tr><td>📖 Knowledge base – on request</td><td>May the Course Expert and the Researcher add a concept themselves (“save this …”)? Off / Ask me / Auto, max. new concepts per request.</td><td>Ask me · 2</td></tr>
       </table>
       <p><b>Off</b> blocks the step, <b>Ask me</b> shows an <a href="#chat">approval card</a>, <b>Auto</b> lets it run up to the limit. <b>Reset to defaults</b> restores the values above.</p>
     </section>

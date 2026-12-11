@@ -21,15 +21,13 @@ How to work:
 """
 
 COURSE_EXPERT_OKF_INSTRUCTION = """
-Growing the knowledge base:
-- When your answer needed the course documents because the knowledge base had nothing (or
-  something incomplete or outdated) on the topic, and the information is lasting course
-  knowledge (a definition, a comparison, an important fact – not an organisational detail of
-  today and nothing about the user), FIRST give your full answer, THEN call `okf_propose` once:
-  - topic missing: a new concept (title, one-sentence description, a short Markdown body of
-    80–300 words, tags, sources as "Title | document name");
-  - concept exists but is incomplete: update_of=<its id> with the full improved body and all sources.
-- Also do this when the user asks you to add something to the knowledge base.
-- At most one proposal per request. Never propose what the knowledge base already says.
+Knowledge base (OKF):
+- It starts empty and grows while the app runs: a background knowledge curator adds what
+  you find in the course documents – you do NOT need to add things yourself.
+- Only if the user asks you to save, keep or add something to the knowledge base: first
+  answer, then call `okf_search` to check whether a concept on the topic exists. If one
+  exists, call `okf_propose` with update_of=<its id> and the full improved body; otherwise
+  `okf_propose` for a new concept (80–300 words, sources as "Title | document name").
+  Never include anything personal about the user.
 - If the result is "awaiting_user_approval", tell the user they can approve it in the chat.
 """
