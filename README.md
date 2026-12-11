@@ -304,10 +304,17 @@ ADK emits OpenTelemetry spans for every agent run, model call and tool call; `ap
 | File | What it is |
 |---|---|
 | `evals/course_expert/agent.py` | `root_agent` = the real Course Expert (nothing copied) |
-| `evals/course_expert/course_expert_project.evalset.json` | **Eval set** ([`EvalSet`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_set.py)) with one **eval case** ([`EvalCase`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_case.py)) |
+| `evals/course_expert/course_expert_course.evalset.json` | **Eval set** ([`EvalSet`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_set.py)) with two **eval cases** ([`EvalCase`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_case.py)) about the course |
 | `evals/course_expert/test_config.json` | metrics and thresholds for `adk eval` |
 
-**The case `rag_cost`:** *"How much does the RAG Engine of this project cost per day?"* – answered in the public part of the knowledge base, so it runs in every clone. It stores the **expected tool call** `okf_read(concept="project/costs")`, a **reference answer** (about 2.5 CHF per day, also when idle, with citation) and **rubrics** for the LLM judge (amount, idle cost, cites source; reads `project/costs`, no web).
+**The cases** – each stores the question, the **expected tool call**, a **reference answer** and **rubrics** for the LLM judge:
+
+| Case | Question | Expected tool call | Rubrics |
+|---|---|---|---|
+| `graph_workflow` | *What is a graph-based workflow in Google ADK, and how does it route and join branches?* – a lecture pattern this app demonstrates (🕸️ Report Graph) | `okf_read("workflows/graph-based-workflow")` | directed graph in code, `Event(route=…)`, `JoinNode`, cites source; reads the concept, course tools only |
+| `exam` | *How is the exam of the course organised: how long is it, what kind of questions, and which aids are allowed?* | `okf_read("course/exam")` | key facts, cites source; reads the concept, course tools only |
+
+Both are answered from the course part of the knowledge base (`workflows/`, `course/`), which is git-ignored – in a fresh clone without it the cases fail. The deployed app has it (`.gcloudignore`).
 
 **🧪 Evals page (in the app, also on Cloud Run):** header → **🧪 Evals** (`/evals`).
 
@@ -317,20 +324,21 @@ ADK emits OpenTelemetry spans for every agent run, model call and tool call; `ap
 
 **Result:** pass/fail, a bar per metric against its threshold, effort (duration, tokens, LLM and tool calls), expected vs. actual tool calls, answer vs. reference and the judge's rationale per rubric. **History:** one small chart per metric over all runs (threshold dashed, click a point to open that run) or a table. Runs are stored in `gs://<bucket>/evals/history/` (`EVAL_RESULTS_PREFIX`; locally `data/eval_history/` with `OKF_LEARNED_STORE=local`). Code: `app/evaluation/eval_runner.py`, `app/ui/evals.html`.
 
-**Latest result** (11 Dec 2026, case `rag_cost`, 1 run, judge `gemini-3.5-flash`) – **✓ passed**:
+**Latest result** (11 Dec 2026, both cases, 1 run each, judge `gemini-3.5-flash`) – **1 of 2 passed**:
 
-<p align="center"><img src="docs/evals-result.png" width="720" alt="Eval result: all six metrics passed"></p>
+<p align="center"><img src="docs/evals-result.png" width="720" alt="Eval result: graph_workflow passed, exam failed on response match only"></p>
 
-| Metric | Score | Threshold | Result |
+| Metric | Threshold | `graph_workflow` | `exam` |
 |---|---|---|---|
-| Tool trajectory (`IN_ORDER`) | 1.00 | 1.0 | ✓ passed |
-| Tool parameters | 1.00 | 1.0 | ✓ passed |
-| Response match (ROUGE-1) | 0.62 | 0.35 | ✓ passed |
-| Answer correct (LLM judge) | 1.00 | 0.8 | ✓ passed |
-| Answer rubrics (LLM judge) | 1.00 | 0.8 | ✓ passed |
-| Tool-use rubrics (LLM judge) | 1.00 | 0.8 | ✓ passed |
+| Tool trajectory (`IN_ORDER`) | 1.0 | 1.00 ✓ | 1.00 ✓ |
+| Tool parameters | 1.0 | 1.00 ✓ | 1.00 ✓ |
+| Response match (ROUGE-1) | 0.35 | 0.36 ✓ | **0.27 ✗** |
+| Answer correct (LLM judge) | 0.8 | 1.00 ✓ | 1.00 ✓ |
+| Answer rubrics (LLM judge) | 0.8 | 1.00 ✓ | 1.00 ✓ |
+| Tool-use rubrics (LLM judge) | 0.8 | 1.00 ✓ | 1.00 ✓ |
+| Effort | – | 11.7 s · 27,825 tokens · 4 tool calls | 8.9 s · 8,985 tokens · 3 tool calls |
 
-The agent called `okf_search("RAG Engine cost")` → `okf_read("project/costs")` → `search_course_documents(...)` and answered "about 2.5 CHF per day, even when idle" with a citation – 7.7 s, 9,203 tokens, 4 LLM calls. The extra searches are allowed (`IN_ORDER`). The judge metrics can take a few minutes when the judge model is rate-limited (429 retries).
+In both cases the agent searched the knowledge base, read the expected concept and also searched the course documents (extra calls are allowed with `IN_ORDER`). Every answer fact and rubric was judged correct. `exam` fails only on **ROUGE-1**: the answer adds details from the slides (sample questions, project deadline), so its word overlap with the short reference drops below 0.35. This is the known weakness of word-overlap metrics – the LLM judge rates the same answer as correct. The judge metrics can take a few minutes when the judge model is rate-limited (429 retries).
 
 **ADK web UI:**
 
@@ -338,8 +346,8 @@ The agent called `okf_search("RAG Engine cost")` → `okf_read("project/costs")`
 adk web evals          # http://localhost:8000
 ```
 
-1. Pick **course_expert**, open the **Evals** tab and the eval set **course_expert_project**.
-2. Select `rag_cost` (or **Run All**).
+1. Pick **course_expert**, open the **Evals** tab and the eval set **course_expert_course**.
+2. Select the cases (or **Run All**).
 3. Metrics: untick **Tool Trajectory**, tick **Tool Parameter Match** (1.0), set **Response Match** to about **0.35**.
 4. **Run** – PASS/FAIL per metric, expected vs. actual tool calls and the answer; **history** and **Compare** show earlier runs.
 
@@ -350,7 +358,7 @@ Why these settings: the dialog sends only a threshold. **Tool Trajectory** compa
 **Command line (all metrics,** `IN_ORDER` trajectory, rubrics judged by `gemini-3.5-flash` – the default judge isn't available in europe-west3**):**
 
 ```bash
-adk eval evals/course_expert evals/course_expert/course_expert_project.evalset.json \
+adk eval evals/course_expert evals/course_expert/course_expert_course.evalset.json \
   --config_file_path evals/course_expert/test_config.json --print_detailed_results
 ```
 
