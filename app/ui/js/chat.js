@@ -816,6 +816,40 @@ var TP_W = 320, TP_H = 300;
 
 var team = null;  // live state of the selected team, or null for single agents
 
+// ── Resizable team panel: drag its left edge; the width is remembered ──
+(function () {
+  var handle = document.getElementById("tp-resizer");
+  var KEY = "tpWidth", MIN = 260;
+  function maxWidth() { return Math.max(MIN, Math.round(window.innerWidth * 0.65)); }
+  function apply(w) {
+    if (!w) { teamPanel.style.width = ""; return; }
+    teamPanel.style.width = Math.min(maxWidth(), Math.max(MIN, w)) + "px";
+  }
+  apply(parseInt(localStorage.getItem(KEY), 10) || 0);
+  handle.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add("dragging");
+    document.body.classList.add("tp-resizing");
+    var startX = e.clientX, startW = teamPanel.getBoundingClientRect().width;
+    function move(ev) { apply(startW + (startX - ev.clientX)); }
+    function up() {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.classList.remove("dragging");
+      document.body.classList.remove("tp-resizing");
+      localStorage.setItem(KEY, Math.round(teamPanel.getBoundingClientRect().width));
+    }
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  });
+  handle.addEventListener("dblclick", function () { localStorage.removeItem(KEY); apply(0); });
+  window.addEventListener("resize", function () {
+    var w = parseInt(localStorage.getItem(KEY), 10);
+    if (w) apply(w);
+  });
+})();
+
 function setupTeamPanel(agentMeta) {
   if (!agentMeta || !agentMeta.members) {
     team = null;
