@@ -8,7 +8,8 @@ from app.agent_repo.models import default_model
 
 DESCRIPTION = (
     "Checks facts with KARP, an external agent (A2A): GPT, Gemini, Grok and Claude "
-    "each search the web and judge a claim."
+    "each search the web and judge a claim. Use it to verify concrete factual claims "
+    "(numbers, dates, names, records) before they go into a final answer."
 )
 
 

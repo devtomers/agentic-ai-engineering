@@ -300,3 +300,34 @@ def check_okf_allowed(tool_context: ToolContext, title: str, target: str, update
         )
     count_one(tool_context, _OKF_COUNT)
     return None
+
+
+# ── Web search budget (all agents with google_search) ───────────────────
+
+# With bypass_multi_tools_limit, ADK runs google_search as this agent tool.
+WEB_SEARCH_TOOL = "google_search_agent"
+
+
+def limit_web_searches(tool: BaseTool, args: dict, tool_context: ToolContext) -> dict | None:
+    """before_tool_callback: at most WEB_MAX_SEARCHES web searches per agent and request."""
+    if tool.name != WEB_SEARCH_TOOL:
+        return None
+    counter = f"web_searches:{tool_context.agent_name}"
+    used = count_used(tool_context, counter)
+    if used >= config.WEB_MAX_SEARCHES:
+        return {
+            "status": "limit_reached",
+            "message": (
+                f"You have already searched the web {used} times for this request. Do not search "
+                "again: answer with what you found and say what remains uncertain."
+            ),
+        }
+    count_one(tool_context, counter)
+    return None
+
+
+def with_web_search_budget(kwargs: dict) -> dict:
+    """Agent kwargs with limit_web_searches added in front of any before_tool_callback."""
+    existing = kwargs.get("before_tool_callback")
+    others = [] if existing is None else list(existing) if isinstance(existing, (list, tuple)) else [existing]
+    return {**kwargs, "before_tool_callback": [limit_web_searches, *others]}

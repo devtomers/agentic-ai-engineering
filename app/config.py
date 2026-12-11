@@ -163,6 +163,9 @@ RAG_AUTO_SYNC: bool = os.getenv("RAG_AUTO_SYNC", "true").lower() == "true"
 # Max. course document searches per agent and request – stops an agent from rephrasing the
 # same question again and again when the documents have no answer.
 RAG_MAX_SEARCHES: int = max(1, int(os.getenv("RAG_MAX_SEARCHES", "3")))
+# Max. web searches (google_search) per agent and request – each one is a separate model
+# call of 5-60 s; without a hard limit a researcher sometimes searched 10 times.
+WEB_MAX_SEARCHES: int = max(1, int(os.getenv("WEB_MAX_SEARCHES", "3")))
 
 # OKF knowledge base: a directory of Markdown files in the Open Knowledge Format.
 # Part of the image, so it works locally and on Cloud Run without any cloud service.

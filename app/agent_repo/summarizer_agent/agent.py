@@ -6,6 +6,7 @@ from google.adk.tools.google_search_tool import GoogleSearchTool
 
 from app.agent_repo.models import default_model
 from app.agent_repo.summarizer_agent.prompt import SUMMARIZER_AGENT_INSTRUCTION
+from app.agent_repo.team_controls import with_web_search_budget
 
 DESCRIPTION = "Summarizes pasted texts and uploaded documents (PDF, Word, text, images)."
 
@@ -28,7 +29,7 @@ def create_summarizer_agent(
             GoogleSearchTool(bypass_multi_tools_limit=True),
             *extra_tools,
         ],
-        **kwargs,
+        **with_web_search_budget(kwargs),  # hard limit on web searches per request
     )
 
 

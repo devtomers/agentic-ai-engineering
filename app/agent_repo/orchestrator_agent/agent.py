@@ -88,6 +88,7 @@ async def spawn_specialist(
         # text as session-state placeholders (KeyError, or leaking state into the prompt).
         instruction=lambda _ctx, text=instruction[:4000] + SPECIALIST_SUFFIX: text,
         tools=[_SPECIALIST_TOOLS[t]() for t in granted],
+        before_tool_callback=tc.limit_web_searches,
     )
     try:
         result = await AgentTool(specialist).run_async(args={"request": task}, tool_context=tool_context)

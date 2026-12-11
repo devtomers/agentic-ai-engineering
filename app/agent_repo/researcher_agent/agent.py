@@ -5,6 +5,7 @@ from google.adk.tools import preload_memory
 from google.adk.tools.google_search_tool import GoogleSearchTool
 
 from app.agent_repo.models import default_model
+from app.agent_repo.team_controls import with_web_search_budget
 from app.agent_repo.researcher_agent.prompt import RESEARCHER_INSTRUCTION, RESEARCHER_OKF_INSTRUCTION
 from app.agent_repo.tools import okf_propose, okf_read, okf_search
 
@@ -22,7 +23,7 @@ def create_researcher_agent(
         instruction=RESEARCHER_INSTRUCTION + extra_instruction,
         # bypass_multi_tools_limit: allows combining search with transfer/other tools.
         tools=[GoogleSearchTool(bypass_multi_tools_limit=True), *extra_tools],
-        **kwargs,
+        **with_web_search_budget(kwargs),  # hard limit on web searches per request
     )
 
 
