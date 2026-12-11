@@ -3,7 +3,8 @@
 The orchestrator node ``research_orchestrator`` decides at runtime what runs next:
 
     plan = run_node(planner)                       # 2-4 sub-questions, decided by the LLM
-    answers = gather(run_node(researcher, q) …)    # one parallel run per question
+    answers = gather(run_node(researcher, q) …,    # one parallel web run per question
+                     run_node(course_researcher))  # + the course documents, in parallel
     loop (max. 2 rounds):
         gaps = run_node(gap_checker, answers)      # structured: complete? follow-up questions?
         if complete: break
@@ -23,6 +24,7 @@ from google.adk.agents import LlmAgent
 from google.adk.workflow import node
 from pydantic import BaseModel, Field
 
+from app.agent_repo.course_expert_agent import create_course_expert_agent
 from app.agent_repo.models import default_model
 from app.agent_repo.researcher_agent import create_researcher_agent
 from app.agent_repo.team_structure import register_dynamic_children
@@ -53,6 +55,15 @@ researcher = create_researcher_agent(
     extra_instruction="\nYou answer ONE sub-question of a larger research task: max. ~150 words, with sources.",
 )
 
+course_researcher = create_course_expert_agent(
+    "course_researcher",
+    extra_instruction=(
+        "\nYou answer the research request from the COURSE DOCUMENTS only: what does the lecture "
+        "say about it? Max. ~200 words, name the source documents. If the documents do not cover "
+        "it, reply with one sentence saying so."
+    ),
+)
+
 gap_checker = LlmAgent(
     name="gap_checker",
     model=default_model(),
@@ -69,13 +80,15 @@ synthesizer = LlmAgent(
     model=default_model(),
     description="Writes the final answer from all collected answers.",
     instruction=(
-        "You get the research request and all answers (JSON). Write one clear, well-structured "
-        "answer in Markdown with a short summary first and a 'Sources' section. Use only the "
-        "answers. Write in the language of the request."
+        "You get the research request and all answers (JSON); answers with source 'course' come "
+        "from the lecture's course documents, the others from the web. Write one clear, "
+        "well-structured answer in Markdown with a short summary first. Where the course documents "
+        "say something, make clear what the lecture says and what the web adds. End with a "
+        "'Sources' section. Use only the answers. Write in the language of the request."
     ),
 )
 
-CHILD_NODES = [planner, researcher, gap_checker, synthesizer]
+CHILD_NODES = [planner, researcher, course_researcher, gap_checker, synthesizer]
 
 
 def _text(node_input) -> str:
@@ -102,11 +115,17 @@ async def research_orchestrator(ctx: Context, node_input):
     plan = _as_dict(await ctx.run_node(planner, node_input=request), ResearchPlan)
     questions = [q for q in plan.get("questions", []) if q][:MAX_QUESTIONS] or [request]
 
-    async def research(qs: list[str]) -> list[dict]:
-        outputs = await asyncio.gather(*[ctx.run_node(researcher, node_input=q, use_sub_branch=True) for q in qs])
-        return [{"question": q, "answer": str(a or "")} for q, a in zip(qs, outputs)]
+    async def research(qs: list[str], with_course: bool = False) -> list[dict]:
+        runs = [ctx.run_node(researcher, node_input=q, use_sub_branch=True) for q in qs]
+        if with_course:  # the course documents, in parallel with the web researchers
+            runs.append(ctx.run_node(course_researcher, node_input=request, use_sub_branch=True))
+        outputs = await asyncio.gather(*runs)
+        found = [{"question": q, "answer": str(a or ""), "source": "web"} for q, a in zip(qs, outputs)]
+        if with_course:
+            found.append({"question": request, "answer": str(outputs[-1] or ""), "source": "course"})
+        return found
 
-    answers = await research(questions)
+    answers = await research(questions, with_course=True)
     for _ in range(MAX_FOLLOW_UP_ROUNDS):
         check = _as_dict(
             await ctx.run_node(gap_checker, node_input=json.dumps({"request": request, "answers": answers}, ensure_ascii=False)),
@@ -127,6 +146,6 @@ register_dynamic_children("research_orchestrator", CHILD_NODES)
 
 deep_research = Workflow(
     name="deep_research",
-    description="Dynamic workflow: plan → parallel research (fan-out decided at runtime) → gap check loop → synthesis.",
+    description="Dynamic workflow: plan → parallel web and course research (fan-out decided at runtime) → gap check loop → synthesis.",
     edges=[("START", research_orchestrator)],
 )

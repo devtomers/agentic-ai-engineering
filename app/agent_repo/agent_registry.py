@@ -36,7 +36,7 @@ AGENT_REGISTRY: dict[str, dict] = {
     "greeting_agent": {
         "agent": greeting_agent,
         "label": "Welcome",
-        "description": "Welcomes students and helps them get started.",
+        "description": "Welcomes you, helps with the setup and answers from the course documents.",
         "icon": "👋",
     },
     "summarizer_agent": {
@@ -107,7 +107,7 @@ AGENT_REGISTRY: dict[str, dict] = {
     "deep_research": {
         "agent": deep_research,
         "label": "Deep Research",
-        "description": "Level 3 · dynamic workflow: code decides at runtime – plan → parallel research → gap-check loop → synthesis.",
+        "description": "Level 3 · dynamic workflow: code decides at runtime – plan → parallel web + course research → gap-check loop → synthesis.",
         "icon": "🧬",
         "level": 3,
     },

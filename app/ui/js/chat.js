@@ -148,12 +148,8 @@ function highlightAgent(agentId) {
     memoryTabBtn.style.display = "none";
   }
 
-  // Show / hide RAG Documents tab based on agent capabilities
-  if (agentMeta && agentMeta.has_rag) {
-    ragTabBtn.style.display = "";
-  } else {
-    ragTabBtn.style.display = "none";
-  }
+  // RAG Documents: one shared corpus – available for every agent.
+  ragTabBtn.style.display = "";
 
   // Show / hide Team controls tab and its sections based on agent capabilities
   // Settings: every control is shown; the ones the selected agent uses are highlighted.
@@ -1054,9 +1050,15 @@ function layoutTeam() {
   if (team.graph) return withRemotes(layoutGraph());
 
   if (lead) {
+    var ring = team.members.filter(function (m) { return ["member", "tool", "specialist"].indexOf(m.role) >= 0; });
+    // Peers that may hand over to each other (not only back to the lead): peer layout.
+    var names = ring.map(function (m) { return m.name; });
+    var peers = ring.filter(function (m) {
+      return (m.transfers_to || []).some(function (t) { return names.indexOf(t) >= 0; });
+    });
+    if (peers.length > 1) return layoutPeers(lead, peers, remotes);
     // Hub: lead in the middle, members on a ring, external agents outside.
     var cx = TP_W / 2, cy = TP_H / 2 - 6, R = remotes.length ? 92 : 108;
-    var ring = team.members.filter(function (m) { return ["member", "tool", "specialist"].indexOf(m.role) >= 0; });
     pos[lead.name] = { x: cx, y: cy, r: 21 };
     ring.forEach(function (m, i) {
       var a = -Math.PI / 2 + i * 2 * Math.PI / Math.max(ring.length, 1);
@@ -1075,6 +1077,55 @@ function layoutTeam() {
   }
 
   return withRemotes(layoutWorkflow(labels));
+}
+
+/**
+ * Self-organizing team: the peers sit around the shared board; a line joins every two peers
+ * that may hand over to each other (both ways). The entry agent stays outside – it only picks
+ * who starts, nobody hands back to it.
+ */
+function layoutPeers(lead, peers, remotes) {
+  var pos = {}, edges = [];
+  var cx = TP_W / 2 + 4, cy = 184, R = 86, C = 120;   // ring of peers, team circle
+  pos[lead.name] = { x: cx, y: 24, r: 14, labelSide: "Entry \u00B7 picks who starts" };
+  var a0 = -Math.PI / 2 + Math.PI / peers.length;     // flat top: room for the entry arrow
+  peers.forEach(function (m, i) {
+    var a = a0 + i * 2 * Math.PI / peers.length;
+    pos[m.name] = { x: cx + R * Math.cos(a), y: cy + R * Math.sin(a), r: 15, angle: a };
+  });
+  var seen = {};
+  peers.forEach(function (m) {
+    (m.transfers_to || []).forEach(function (t) {
+      var key = [m.name, t].sort().join("|");
+      if (!pos[t] || t === lead.name || seen[key]) return;
+      seen[key] = true;
+      // Lines through the middle bend around the board.
+      var a = pos[m.name], b = pos[t];
+      var dist = Math.abs((b.x - a.x) * (a.y - cy) - (a.x - cx) * (b.y - a.y)) / Math.hypot(b.x - a.x, b.y - a.y);
+      edges.push({ from: m.name, to: t, kind: "peer", bend: dist < 28 ? 34 : 0 });
+    });
+  });
+  edges.push({ kind: "entry", a: pos[lead.name], b: { x: cx, y: cy - C, r: -4 } });
+  remotes.forEach(function (m, i) {
+    var caller = (m.called_by || []).filter(function (n) { return pos[n] && pos[n].angle !== undefined; })[0];
+    var p = caller ? { x: cx + (C + 26) * Math.cos(pos[caller].angle), y: cy + (C + 26) * Math.sin(pos[caller].angle) }
+                   : { x: TP_W - 28 - i * 50, y: 40 };
+    pos[m.name] = Object.assign(clampPos(p), { r: 15 });
+    edges.push({ from: caller || lead.name, to: m.name, kind: "a2a" });
+  });
+  var usesBoard = peers.some(function (m) { return m.board; });
+  var notes = team.board.length;
+  var under = '<circle cx="' + cx + '" cy="' + cy + '" r="' + C + '" class="tp-peer-circle"/>';
+  var mid = usesBoard
+    ? '<g class="tp-board-node' + (notes ? " has-notes" : "") + '"><title>Shared board in session state: every peer reads it and posts notes (post_note / read_board)</title>' +
+      '<rect x="' + (cx - 30) + '" y="' + (cy - 15) + '" width="60" height="30" rx="7"/>' +
+      '<text x="' + cx + '" y="' + (cy - 1) + '" class="tp-board-title">\uD83D\uDCCB board</text>' +
+      '<text x="' + cx + '" y="' + (cy + 9) + '" class="tp-board-count">' + (notes ? notes + (notes === 1 ? " note" : " notes") : "shared") + "</text></g>"
+    : "";
+  var caption = "\u2014 every peer can hand over to every other (both ways) \u00B7 " +
+    "\u21E3 the entry agent only picks who starts" + (usesBoard ? " \u00B7 \uD83D\uDCCB all peers share one board" : "");
+  return { pos: pos, edges: edges, labels: [], under: under, mid: mid, caption: caption, height: cy + C + 8,
+           center: { x: cx, y: cy }, entry: lead.name };
 }
 
 /** External A2A agents of pipelines / graphs: to the right of the agent that calls them. */
@@ -1207,13 +1258,15 @@ function renderTeamGraph() {
                              : '<text x="' + (b.x2 - 6) + '" y="' + (b.y2 - 5) + '" text-anchor="end" class="tp-box-label">') +
       (b.kind === "parallel" ? "\u21C9 parallel" : "\uD83D\uDD01 loop" + (b.max ? " \u00D7" + b.max : "")) + "</text>";
   });
+  svg += L.under || "";
   // Static structure (thin)
   L.edges.forEach(function (e) {
-    if (!pos[e.from] || !pos[e.to]) return;
-    var bend = e.kind === "loop" ? 14 : e.kind === "graph-back" ? -46 : 0;
-    var p = svgPath(pos[e.from], pos[e.to], bend);
+    var from = e.a || pos[e.from], to = e.b || pos[e.to];
+    if (!from || !to) return;
+    var bend = e.bend !== undefined ? e.bend : e.kind === "loop" ? 14 : e.kind === "graph-back" ? -46 : 0;
+    var p = svgPath(from, to, bend);
     svg += '<path d="' + p.d + '" class="tp-edge edge-' + e.kind + '"' +
-      (["step", "loop", "graph", "graph-back", "dynamic"].indexOf(e.kind) >= 0 ? ' marker-end="url(#arr-base)"' : "") +
+      (["step", "loop", "graph", "graph-back", "dynamic", "entry"].indexOf(e.kind) >= 0 ? ' marker-end="url(#arr-base)"' : "") +
       (e.kind === "loop" ? ' marker-start="url(#arr-base)"' : "") + "/>";
     if (e.route) {
       var back = e.kind === "graph-back";
@@ -1221,6 +1274,7 @@ function renderTeamGraph() {
         (back ? ' text-anchor="end"' : "") + ">" + escapeHtml(e.route) + "</text>";
     }
   });
+  svg += L.mid || "";
   if (pos.START) {
     svg += '<circle cx="' + pos.START.x + '" cy="' + pos.START.y + '" r="9" class="tp-start"/><text x="' + pos.START.x + '" y="' + (pos.START.y + 3) + '" class="tp-start-text">START</text>';
   }
@@ -1240,6 +1294,7 @@ function renderTeamGraph() {
     var latest = g.last === team.flows.length - 1;
     // Graph paths curve to the right, back edges of loops / routes run on the left.
     var bend = (12 + (gi % 3) * 5) * (f.kind === "graph" ? -1 : 1);
+    if (L.center) bend = bendOutward(pos[f.from], pos[f.to], L.center, f.from === L.entry ? 60 : Math.abs(bend));
     var p = svgPath(pos[f.from], pos[f.to], bend);
     var label = g.count > 1 ? g.count + "\u00D7" : String(g.first + 1);
     svg += '<path d="' + p.d + '" class="tp-flow flow-' + f.kind + (latest ? " latest" : "") + '" marker-end="url(#arr-' + f.kind + ')"/>' +
@@ -1251,7 +1306,9 @@ function renderTeamGraph() {
     var p = pos[m.name];
     if (!p) return;
     var label = memberLabel(m);
-    var maxLen = team.graph && !p.labelBelow ? 22 : p.slot ? Math.max(9, Math.floor(p.slot / 5.4)) : 13;
+    var side = (team.graph && !p.labelBelow) || p.labelSide;
+    if (p.labelSide) label = p.labelSide;
+    var maxLen = side ? 26 : p.slot ? Math.max(9, Math.floor(p.slot / 5.4)) : 13;
     if (label.length > maxLen) label = label.slice(0, maxLen - 1) + "\u2026";
     svg += '<g class="tp-node state-' + m.state + " role-" + m.role + (m.isNew ? " is-new" : "") + '" data-name="' + escapeHtml(m.name) + '">' +
       "<title>" + escapeHtml(memberLabel(m) + " · " + (TP_ROLE_LABELS[m.role] || m.role) + " · " + (TP_STATE_LABELS[m.state] || m.state) +
@@ -1260,7 +1317,7 @@ function renderTeamGraph() {
       nodeShape(m, p) +
       '<text x="' + p.x + '" y="' + (p.y + 5) + '" class="tp-emoji" style="font-size:' + (p.r > 18 ? 17 : 13) + 'px">' + nodeIcon(m) + "</text>" +
       (m.state === "done" ? '<text x="' + (p.x + p.r - 2) + '" y="' + (p.y - p.r + 6) + '" class="tp-badge">✓</text>' : "") +
-      (team.graph && !p.labelBelow ? '<text x="' + (p.x + p.r + 5) + '" y="' + (p.y + 3) + '" class="tp-label tp-label-side">' + escapeHtml(label) + "</text></g>"
+      (side ? '<text x="' + (p.x + p.r + 5) + '" y="' + (p.y + 3) + '" class="tp-label tp-label-side">' + escapeHtml(label) + "</text></g>"
                   : '<text x="' + p.x + '" y="' + (p.y + p.r + 11 + (p.labelDrop || 0)) + '" class="tp-label">' + escapeHtml(label) + "</text></g>");
     m.isNew = false;
   });
@@ -1270,10 +1327,20 @@ function renderTeamGraph() {
     var l = TP_FLOW_LEGEND[k] || ["\u2192", k];
     return '<span class="tp-legend-item"><i class="tp-legend-line flow-' + k + '"></i>' + escapeHtml(l[1]) + "</span>";
   }).join("") + "</div>" : "";
-  tpGraphEl.innerHTML = svg + legend;
+  var caption = L.caption ? '<div class="tp-caption">' + escapeHtml(L.caption) + "</div>" : "";
+  tpGraphEl.innerHTML = svg + caption + legend;
   tpGraphEl.querySelectorAll(".tp-node.role-remote").forEach(function (g) {
     g.addEventListener("click", function () { showAgentCard(g.dataset.name); });
   });
+}
+
+/** Bend of size *mag* whose curve runs on the side away from *c* (around a ring, not through it). */
+function bendOutward(a, b, c, mag) {
+  var dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+  var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  var plus = Math.hypot(mx - dy / len * mag - c.x, my + dx / len * mag - c.y);
+  var minus = Math.hypot(mx + dy / len * mag - c.x, my - dx / len * mag - c.y);
+  return plus >= minus ? mag : -mag;
 }
 
 /** Circle for agents, rounded square for function nodes, diamond for JoinNodes. */

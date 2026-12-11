@@ -27,16 +27,16 @@ Ask it to summarize a document, research a topic, quiz you or write a report. Be
     <td width="50%" valign="top"><img src="docs/teams/study-team.svg" width="420" height="270" alt="Study Team diagram"><br><sub>A coordinator sends each request to the right expert, who hands back when done.</sub></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/teams/deep-research.svg" width="420" height="270" alt="Deep Research diagram"><br><sub>Python decides at runtime: split the question, research the parts in parallel, fill gaps, answer.</sub></td>
+    <td width="50%" valign="top"><img src="docs/teams/deep-research.svg" width="420" height="270" alt="Deep Research diagram"><br><sub>Python decides at runtime: split the question, research the parts on the web and in the course documents in parallel, fill gaps, answer.</sub></td>
     <td width="50%" valign="top"><img src="docs/teams/orchestrator.svg" width="420" height="270" alt="Orchestrator diagram"><br><sub>Plans, calls workers like functions and collects their results – and adds new specialists when none fits.</sub></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/teams/peer-team.svg" width="420" height="270" alt="Peer Team diagram"><br><sub>No coordinator: peers share a board and decide among themselves who continues.</sub></td>
+    <td width="50%" valign="top"><img src="docs/teams/peer-team.svg" width="420" height="270" alt="Peer Team diagram"><br><sub>No coordinator: any peer can hand over to any other; they share a board and decide among themselves who continues.</sub></td>
     <td width="50%" valign="middle"><sub><b>How to read them</b><br>Solid arrow – control or work moves on<br>Dashed arrow – a result comes back<br>Blue – leaves the app over A2A<br>Amber – a loop, a route or an agent created at runtime<br><br>In the app, the team panel draws the live version of these graphs while a request runs.</sub></td>
   </tr>
 </table>
 
-Plus single agents for everyday tasks – **Welcome, Summarizer, Researcher, Course Expert** (RAG on the course documents) and **Tutor** (remembers your weak topics) – and **🌐 KARP Fact-Checker**, a public agent of another company that lets GPT, Gemini, Grok and Claude check a claim.
+Plus single agents for everyday tasks – **Welcome** (also answers questions about the lecture from the course documents), **Summarizer, Researcher, Course Expert** (RAG on the course documents) and **Tutor** (remembers your weak topics) – and **🌐 KARP Fact-Checker**, a public agent of another company that lets GPT, Gemini, Grok and Claude check a claim.
 
 ### What you see
 
@@ -286,7 +286,7 @@ uvicorn agentic_ai_main:app --reload --port 8000
 
 The application will be available at **http://localhost:8000**. The chat interface is served at the root path `/`.
 
-When you open the chat, the **greeting agent** welcomes you. It is the default agent: a teaching assistant for this lecture. Ask it for help with setting up and running the project, or for resources to prepare for the upcoming sessions.
+When you open the chat, the **greeting agent** welcomes you. It is the default agent: a teaching assistant for this lecture. Ask it for help with setting up and running the project, for resources to prepare for the upcoming sessions, or about the lecture's content – it answers those from the course documents (RAG, see 6.3) and names the source.
 
 ### 6.1 Conversations: tabs and persistent sessions
 
@@ -326,9 +326,9 @@ Long texts, tool arguments and results are shortened and file contents are never
 
 ### 6.3 Add course documents (RAG)
 
-The 📚 Course Expert – and every team that asks the course documents – searches a **Vertex AI RAG Engine** corpus (`agentic-ai-engineering-rag`, created automatically on the first start). Adding documents needs no extra step:
+All agents share **one** **Vertex AI RAG Engine** corpus (`agentic-ai-engineering-rag`, created automatically on the first start). It is searched by the agents whose job is the lecture: the 📚 Course Expert, the 👋 Welcome agent (questions about the lecture), the 🧑‍🏫 Tutor, the course-research steps of 📄 Report Writer and 🕸️ Report Graph, the `course_expert` of the Study Team, Orchestrator and Peer Team, and the course researcher of 🧬 Deep Research. Agents with another job (Summarizer, web Researcher, Fact-Checker) do not search it. Adding documents needs no extra step:
 
-- **In the app:** select **📚 Course Expert**, open **🗂️ RAG Docs** and drop files on *Add course documents* (or click *Choose files*). PDF, Word, PowerPoint, text, Markdown and HTML up to 25 MB. Each file is stored in `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` and uploaded straight into the corpus – searchable after a few seconds.
+- **In the app:** open **🗂️ RAG Docs** (available for every agent – it is the same corpus) and drop files on *Add course documents* (or click *Choose files*). PDF, Word, PowerPoint, text, Markdown and HTML up to 25 MB. Each file is stored in `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` and uploaded straight into the corpus – searchable after a few seconds.
 - **Via the bucket:** put files into `gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/` (e.g. `gcloud storage cp <file>.pdf gs://<bucket>/rag/`). The app adds every file the corpus does not have yet **when it starts** (`RAG_AUTO_SYNC`, default on) and whenever you click **↻ Sync from bucket**.
 - **Removing:** ✕ in the list removes the document from the corpus *and* from the bucket folder, so it does not come back.
 
@@ -431,7 +431,7 @@ Besides single agents (Welcome, Summarizer, Researcher, Course Expert, Tutor) an
 | 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | The model *creates* new specialists |
 | 5 | 🤝 **Peer Team** | Peers transfer to each other, shared board in session state | The peers decide among themselves – no boss |
 
-The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🎛️ Settings** (the controls of the selected team or agent) and – for the agents that use them – Memory and RAG Docs.
+The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (single agents in the section **Assistants** and the external agent in **External agents · A2A**, chip `A2A`), **👥 Teams** right below it (the **Agent teams**, with a level chip `L1`–`L5`), **📎 Artifacts**, **🗂️ RAG Docs** (the shared course documents), **🎛️ Settings** (the controls of the selected team or agent) and – for the agents that use it – Memory.
 
 | Agent | Sidebar | Team at work panel | 🎛️ Settings |
 |---|---|---|---|
@@ -440,14 +440,14 @@ The sidebar buttons stay at the top while the list scrolls: **🤖 Agents** (sin
 | 📄 Report Writer | 👥 Teams · L1 | its graph from START: the two research steps in a *parallel* box, writer → critic in a *loop* box with the `repeat (max. 3)` back edge, then the publisher | – |
 | 🕸️ Report Graph | 👥 Teams · L1 | the real graph: START, agent ○ / function □ / JoinNode ◇ nodes, edges with routes, the `revise` cycle | – |
 | 🧪 Summarize + Evaluate | 👥 Teams · L1 | START → Summarizer → Summary Evaluator, and 🧪 Summary Critic (`A2A remote`) below, outside the app | External agents |
-| 🧬 Deep Research | 👥 Teams · L3 | orchestrator node → its `ctx.run_node` children (dashed): planner, researcher, gap_checker, synthesizer | – |
+| 🧬 Deep Research | 👥 Teams · L3 | orchestrator node → its `ctx.run_node` children (dashed): planner, researcher, course_researcher, gap_checker, synthesizer | – |
 | 🎓 Study Team | 👥 Teams · L2 | coordinator + 6 sub-agents (incl. `fact_checker`) + 🌐 KARP | External agents |
 | 🧠 Orchestrator | 👥 Teams · L3+4 | orchestrator + 6 AgentTools + ✨ specialists + 🌐 KARP | Level 3, Level 4, External agents |
-| 🤝 Peer Team | 👥 Teams · L5 | entry + 6 peers (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
+| 🤝 Peer Team | 👥 Teams · L5 | entry outside + 6 peers around the shared board, every pair linked (incl. `fact_checker`) + 🌐 KARP | Level 5, External agents |
 
 **Seeing what the team does:** the chat shows each step (handoffs, plan, worker calls, new specialists, external calls) as a small status line. When a team (or the KARP Fact-Checker) is selected, the **Team at work** panel on the right shows it live as a **topology graph**:
 
-- **Layout:** teams with a lead (Study Team, Orchestrator, Peer Team, KARP Fact-Checker) are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring. **Workflows** (Report Writer, Report Graph, Summarize + Evaluate, Deep Research) are drawn as their real graph from **START**, top-down: for graph-based workflows the edges come from the `Workflow`, for `SequentialAgent` / `ParallelAgent` / `LoopAgent` pipelines from their structure (order, parallel branches, the loop's back edge). Parallel and loop steps sit in dashed boxes, back edges of loops and routes are amber arcs with their label (`repeat (max. 3)`, `revise`).
+- **Layout:** teams with a lead (Study Team, Orchestrator, KARP Fact-Checker) are drawn as a hub – the lead in the middle, sub-agents / AgentTools on a ring, external A2A agents (🌐 KARP) outside the ring. The **Peer Team** has no boss, so it is drawn differently: the peers sit in a circle around the 📋 shared board (with its number of notes), a thin line joins every two peers that may hand over to each other (both ways, taken from their `transfers_to`), and the entry agent stays outside with one arrow into the circle – it only picks who starts, nobody hands back to it. **Workflows** (Report Writer, Report Graph, Summarize + Evaluate, Deep Research) are drawn as their real graph from **START**, top-down: for graph-based workflows the edges come from the `Workflow`, for `SequentialAgent` / `ParallelAgent` / `LoopAgent` pipelines from their structure (order, parallel branches, the loop's back edge). Parallel and loop steps sit in dashed boxes, back edges of loops and routes are amber arcs with their label (`repeat (max. 3)`, `revise`).
 - **Live states:** a node pulses green while it works, amber while it waits for your approval, gets a ✓ when done and turns red when blocked; idle nodes are faded. Hover a node for its role and what it is doing, click 🌐 KARP for its agent card.
 - **What happened:** every handoff (green), call / run of a worker or child node (violet), new specialist (orange), external A2A call (blue) and graph edge (teal) of the current request is drawn as a numbered arrow; the newest one is animated. When a **called** agent finishes – an AgentTool worker, a `ctx.run_node` child, an external A2A agent or a specialist – a dashed grey arrow **↩ result back** goes to its caller (red dotted if it was blocked). A **handoff** has no automatic way back, because control moves to the other agent; you only see an arrow back when that agent hands over again. Repeated arrows between the same two agents are drawn once with a counter (e.g. `5×`); a legend under the graph explains the arrow types. A specialist created at runtime appears as a new ✨ node and goes away when you send the next request.
 - **🕘 Activity:** under the graph, everything the agents did in this conversation – newest on top, grouped by request (*Introduction*, *Request 1 · “…”*, …), with time, agent and what it did (took over, delegated, asked KARP, posted to the board, finished, needs you, your decision). Past requests stay in the list and it is rebuilt when you reopen the tab; the agent that is working right now is highlighted.
@@ -583,9 +583,11 @@ The code: `app/agent_repo/orchestrator_agent/` (`record_plan`, `spawn_specialist
 
 <img src="docs/teams/peer-team.svg" width="420" height="270" alt="Peer Team diagram">
 
-<sub>No coordinator: peers share a board and decide among themselves who continues.</sub>
+<sub>No coordinator: any peer can hand over to any other; they share a board and decide among themselves who continues.</sub>
 
 The Peer Team has no boss. Six equal peers – `researcher`, `course_expert`, `summarizer`, `writer`, `critic` and `fact_checker` (asks 🌐 KARP over A2A, see 9.5) – decide among themselves who continues, and they share their work on a **board** in the session state.
+
+**Who can talk to whom:** every peer may hand over to each of the five others (`disallow_transfer_to_peers=False`), but not back to the entry agent (`disallow_transfer_to_parent=True`) – 15 possible pairs, each usable in both directions. "Talking" means two things: a **handoff** (`transfer_to_agent` – the conversation moves to the other peer; only one peer works at a time, there is no direct chat between two peers) and **notes on the shared board**, which every peer reads before it starts. Which of the possible handoffs actually happen is decided by the peers at runtime; the Team at work panel numbers them on top of the peer circle.
 
 **What happens during a request:**
 
@@ -694,19 +696,21 @@ The lecture exercise *"implement an evaluation/critique agent for your summarize
 
 <img src="docs/teams/deep-research.svg" width="420" height="270" alt="Deep Research diagram">
 
-<sub>Python decides at runtime: split the question, research the parts in parallel, fill gaps, answer.</sub>
+<sub>Python decides at runtime: split the question, research the parts on the web and in the course documents in parallel, fill gaps, answer.</sub>
 
 The control flow is **plain Python** instead of graph edges (`app/agent_repo/deep_research/`). One orchestrator node (`@node(rerun_on_resume=True)`) runs child nodes with `await ctx.run_node(...)`:
 
 ```text
 plan    = run_node(planner)                         # 2-4 sub-questions (output_schema), decided by the LLM
-answers = gather(run_node(researcher, q) for q …)    # one parallel run per question (use_sub_branch=True)
+answers = gather(run_node(researcher, q) for q …,    # one parallel web run per question (use_sub_branch=True)
+                 run_node(course_researcher, request)) # + the course documents (RAG), in the same parallel step
 loop max. 2×: gaps = run_node(gap_checker, answers)  # complete? follow-up questions?
               if not complete: answers += gather(…)  # more parallel research
 return run_node(synthesizer, answers)                # the final answer
 ```
 
 - **Runtime routing:** how many researchers run, and whether there is a follow-up round, is decided while the workflow runs.
+- **Web and course:** the `course_researcher` (a Course Expert) answers from the course documents in parallel with the web researchers; the synthesizer says what the lecture says and what the web adds.
 - **Direct data passing:** `ctx.run_node()` returns the child's output to the orchestrator – no state needed.
 - **Checkpointing:** with `rerun_on_resume=True`, a resumed workflow skips children that already finished.
 

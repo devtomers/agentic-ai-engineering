@@ -186,6 +186,11 @@ def _remote_members(root: BaseAgent) -> list[dict]:
     ]
 
 
+def _uses_board(agent: BaseAgent) -> bool:
+    names = {getattr(t, "__name__", None) or getattr(t, "name", None) for t in getattr(agent, "tools", None) or []}
+    return bool(names & {"post_note", "read_board"})
+
+
 def team_members(root: BaseAgent) -> list[dict]:
     """Return the members of the team rooted at *root* (plus external A2A agents it uses)."""
     if _graph(root):
@@ -195,7 +200,14 @@ def team_members(root: BaseAgent) -> list[dict]:
     if not isinstance(root, LlmAgent):
         return _workflow_steps(root, None) + _remote_members(root)
     members = [{**_member(root, "lead"), "aliases": []}]
-    members += [_member(sub, "member") for sub in root.sub_agents]
+    members += [
+        {
+            **_member(sub, "member"),
+            "transfers_to": _transfer_targets(sub, root),   # who it may hand over to
+            "board": _uses_board(sub),                       # writes / reads the shared board
+        }
+        for sub in root.sub_agents
+    ]
     members += [_member(tool.agent, "tool") for tool in root.tools if isinstance(tool, AgentTool)]
     return members + _remote_members(root)
 

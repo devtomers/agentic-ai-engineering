@@ -4,10 +4,12 @@ from google.adk.agents import LlmAgent
 
 from app.agent_repo.greeting_agent.prompt import GREETING_AGENT_INSTRUCTION
 from app.agent_repo.models import default_model
+from app.agent_repo.tools import search_course_documents
 
 greeting_agent = LlmAgent(
     name="greeting_agent",
     model=default_model(),
-    description="Agent that greets users and answers basic questions about itself.",
+    description="Teaching assistant: welcomes students, helps with setup and answers from the course documents.",
     instruction=GREETING_AGENT_INSTRUCTION,
+    tools=[search_course_documents],
 )

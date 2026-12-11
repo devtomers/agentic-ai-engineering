@@ -67,20 +67,22 @@ class Diagram:
 
     # ── edges ────────────────────────────────────────────────
     def edge(self, a, b, style="flow", bend=0, label=None, both=False):
-        """style: flow (mint) | back (dashed, result back) | a2a (blue dashed) | loop (amber) | faint"""
+        """style: flow (mint) | back (dashed, result back) | a2a (blue dashed) | loop (amber) | faint
+        | mesh (thin mint line without arrow: possible both ways)"""
         (x1, y1, r1), (x2, y2, r2) = self.pos[a], self.pos[b]
         dx, dy = x2 - x1, y2 - y1
         n = (dx * dx + dy * dy) ** 0.5 or 1
         sx, sy = x1 + dx / n * (r1 + 3), y1 + dy / n * (r1 + 3)
         ex, ey = x2 - dx / n * (r2 + 6), y2 - dy / n * (r2 + 6)
         mx, my = (sx + ex) / 2 - dy / n * bend, (sy + ey) / 2 + dx / n * bend
-        color = {"flow": MINT, "back": MUTED, "a2a": SKY, "loop": AMBER, "faint": "#3B5246"}[style]
+        color = {"flow": MINT, "back": MUTED, "a2a": SKY, "loop": AMBER, "faint": "#3B5246", "mesh": MINT}[style]
         dash = {"back": ' stroke-dasharray="5 4"', "a2a": ' stroke-dasharray="4 3"', "faint": ""}.get(style, "")
-        width = 1.5 if style == "faint" else 2.2
-        marker = f' marker-end="url(#m-{style})"' + (f' marker-start="url(#m-{style})"' if both else "")
+        width = 1.5 if style == "faint" else 1.2 if style == "mesh" else 2.2
+        marker = "" if style == "mesh" else f' marker-end="url(#m-{style})"' + (f' marker-start="url(#m-{style})"' if both else "")
+        opacity = ' stroke-opacity="0.38"' if style == "mesh" else ""
         self.parts.append(
             f'<path d="M{sx:.1f},{sy:.1f} Q{mx:.1f},{my:.1f} {ex:.1f},{ey:.1f}" fill="none" stroke="{color}" '
-            f'stroke-width="{width}" stroke-linecap="round"{dash}{marker}/>'
+            f'stroke-width="{width}" stroke-linecap="round"{dash}{opacity}{marker}/>'
         )
         if label:
             lx, ly = (sx + 2 * mx + ex) / 4, (sy + 2 * my + ey) / 4
@@ -91,11 +93,19 @@ class Diagram:
                 f'font-weight="700" fill="{color}">{label}</text>'
             )
 
-    def box(self, x, y, w, h, label, color=MUTED):
+    def box(self, x, y, w, h, label, color=MUTED, below=False):
+        ly = y + h + 11 if below else y - 5
         self.parts.insert(0, (
             f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="none" stroke="{color}" '
             f'stroke-opacity="0.6" stroke-dasharray="4 4"/>'
-            f'<text x="{x + 8}" y="{y - 5}" font-family="{MONO}" font-size="9" fill="{color}">{label}</text>'
+            f'<text x="{x + 8}" y="{ly}" font-family="{MONO}" font-size="9" fill="{color}">{label}</text>'
+        ))
+
+    def ellipse(self, cx, cy, rx, ry):
+        """Dashed area of a team (drawn behind everything)."""
+        self.parts.insert(0, (
+            f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="{MINT}" fill-opacity="0.05" '
+            f'stroke="{MINT}" stroke-opacity="0.45" stroke-dasharray="4 4"/>'
         ))
 
     def boundary(self, x):
@@ -196,15 +206,17 @@ def study_team():
 def deep_research():
     d = Diagram("Deep Research", "dynamic workflow · @node · ctx.run_node · asyncio.gather")
     d.node("orch", 210, 104, "orchestrator", kind="function", r=15, sub="Python decides", above=True)
-    d.node("plan", 60, 190, "planner", r=13)
-    for i, x in enumerate((150, 165, 180)):
-        d.node(f"r{i}", x, 190, "researcher ×N" if i == 1 else "", r=13)
-    d.node("gap", 270, 190, "gap check", r=13, sub="↺ may add a round")
-    d.node("syn", 360, 190, "synthesizer", r=13)
-    for k in ("plan", "r1", "gap", "syn"):
+    d.node("plan", 46, 190, "planner", r=13)
+    for i, x in enumerate((116, 131, 146)):
+        d.node(f"r{i}", x, 190, "web ×N" if i == 1 else "", r=13)
+    d.node("course", 196, 190, "course docs", r=13)
+    d.box(96, 170, 132, 54, "⇉ parallel", below=True)
+    d.node("gap", 285, 190, "gap check", r=13, sub="↺ may add a round")
+    d.node("syn", 372, 190, "synthesizer", r=13)
+    for k in ("plan", "r1", "course", "gap", "syn"):
         d.edge("orch", k, bend=8)
         d.edge(k, "orch", style="back", bend=8)
-    d.note("Children return their output directly. Fan-out and loops are decided at runtime.")
+    d.note("Web researchers and the course documents in parallel. Fan-out decided at runtime.")
     return d
 
 
@@ -230,19 +242,24 @@ def orchestrator():
 
 
 def peer_team():
+    import math
     d = Diagram("Peer Team", "peers · transfer between siblings · shared board in state")
-    d.node("entry", 40, 152, "entry", kind="lead", r=11)
-    d.node("board", 222, 152, "", kind="board")
+    cx, cy = 256, 152
+    d.ellipse(cx, cy, 146, 86)
+    d.node("board", cx, cy, "", kind="board")
     names = ["researcher", "course expert", "summarizer", "writer", "critic", "fact checker"]
-    pts = ring(222, 150, 128, 6, start=-60, ry=60)
+    pts = ring(cx, cy, 112, 6, start=-60, ry=58)
     for i, (x, y) in enumerate(pts):
-        d.node(f"p{i}", x, y, names[i], r=11, above=y < 140)
-        d.edge(f"p{i}", "board", style="faint")
-    d.edge("entry", "p4", bend=-18)
-    d.edge("p4", "p5", bend=14)
-    d.edge("p5", "p0", bend=18)
-    d.edge("p0", "p1", bend=14)
-    d.note("No boss. Each peer reads the board, adds its part and decides who continues.")
+        d.node(f"p{i}", round(x), round(y), names[i], r=11, above=y < cy - 10)
+    for i in range(6):          # every peer can hand over to every other peer (both ways)
+        for j in range(i + 1, 6):
+            through_middle = j - i == 3
+            d.edge(f"p{i}", f"p{j}", style="mesh", bend=26 if through_middle else 0)
+    d.node("entry", 60, 96, "entry", kind="lead", r=11, sub="picks who starts")
+    a = math.radians(205)
+    d.pos["team"] = (cx + 146 * math.cos(a), cy + 86 * math.sin(a), -4)
+    d.edge("entry", "team", style="back")
+    d.note("No boss: any peer hands over to any other and all share one board.")
     return d
 
 

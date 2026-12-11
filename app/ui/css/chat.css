@@ -2017,6 +2017,15 @@ header .status .dot.connected { background: #22c55e; }
 .tp-flow.latest.flow-return { stroke-dasharray: 5 3; }
 .tp-flow-badge.flow-return { fill: #64748b; }
 .tp-flow-badge.flow-return-blocked { fill: #dc2626; }
+/* Peer team: team circle, peer-to-peer lines, entry arrow, shared board in the middle */
+.tp-peer-circle { fill: #22c55e; fill-opacity: 0.05; stroke: #86efac; stroke-dasharray: 4 4; }
+.tp-edge.edge-peer { stroke: #86efac; stroke-width: 1.1; }
+.tp-edge.edge-entry { stroke: #9ca3af; stroke-dasharray: 4 3; }
+.tp-board-node rect { fill: #fefce8; stroke: #fcd34d; stroke-width: 1.2; }
+.tp-board-node.has-notes rect { fill: #fef3c7; stroke: #f59e0b; }
+.tp-board-title { font-size: 8.5px; font-weight: 600; text-anchor: middle; fill: #92400e; }
+.tp-board-count { font-size: 7.5px; text-anchor: middle; fill: #b45309; }
+.tp-caption { font-size: 0.66rem; color: var(--muted); margin: 2px 4px 4px; line-height: 1.35; }
 .tp-legend { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 0.66rem; color: var(--muted); margin: 2px 4px 0; }
 .tp-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .tp-legend-line { display: inline-block; width: 16px; height: 0; border-top: 2px solid #94a3b8; }
