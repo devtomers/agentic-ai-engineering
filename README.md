@@ -15,9 +15,34 @@ Ask it to summarize a document, research a topic, quiz you or write a report. Be
 
 **Why:** on a slide every architecture looks clean. Here they solve real tasks side by side, so you can see who decides what happens next, what it costs, how predictable it is – and where you stay in control. Every view is built from the live ADK agent tree and event stream, nothing is mocked.
 
+### Quickstart
+
+You need Python 3.15, the [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) and a Google Cloud project with billing ([details](#getting-started)).
+
+```bash
+# 1. Get the code
+git clone https://github.com/devtomers/agentic-ai-engineering.git && cd agentic-ai-engineering
+
+# 2. Log in to Google Cloud and enable the APIs
+gcloud init
+gcloud auth application-default login
+gcloud services enable aiplatform.googleapis.com cloudresourcemanager.googleapis.com
+
+# 3. Create a bucket (name must be globally unique)
+gcloud storage buckets create gs://agentic-ai-eng-<PROJECT_ID> --location=europe-west3 --uniform-bucket-level-access
+
+# 4. Configure: set GOOGLE_APPLICATION_CREDENTIALS, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_STORAGE_BUCKET
+cp .env.example .env
+
+# 5. Install and run
+pip install uv && uv sync
+uv run uvicorn agentic_ai_main:app --port 8000
+```
+
+Open **http://localhost:8000** – the Welcome agent answers. Next: pick an agent or team in the sidebar, **❓ Manual** explains the UI, **🧪 Evals** runs the evaluation. Docker: [6.6](#66-run-with-docker), Cloud Run: [7](#7-deploy-to-cloud-run).
+
 ### Contents
 
-- [Quickstart](#quickstart)
 - [The teams](#the-teams)
 - [What you see and control](#what-you-see-and-control)
 - [Getting started](#getting-started)
@@ -48,32 +73,6 @@ Ask it to summarize a document, research a topic, quiz you or write a report. Be
     - [9.8 Deep Research (dynamic workflow)](#98-deep-research-dynamic-workflow)
     - [9.9 Team structures of the lecture](#99-team-structures-of-the-lecture)
 - [Project structure](#project-structure)
-
-### Quickstart
-
-You need Python 3.15, the [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) and a Google Cloud project with billing ([details](#getting-started)).
-
-```bash
-# 1. Get the code
-git clone https://github.com/devtomers/agentic-ai-engineering.git && cd agentic-ai-engineering
-
-# 2. Log in to Google Cloud and enable the APIs
-gcloud init
-gcloud auth application-default login
-gcloud services enable aiplatform.googleapis.com cloudresourcemanager.googleapis.com
-
-# 3. Create a bucket (name must be globally unique)
-gcloud storage buckets create gs://agentic-ai-eng-<PROJECT_ID> --location=europe-west3 --uniform-bucket-level-access
-
-# 4. Configure: set GOOGLE_APPLICATION_CREDENTIALS, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_STORAGE_BUCKET
-cp .env.example .env
-
-# 5. Install and run
-pip install uv && uv sync
-uv run uvicorn agentic_ai_main:app --port 8000
-```
-
-Open **http://localhost:8000** – the Welcome agent answers. Next: pick an agent or team in the sidebar, **❓ Manual** explains the UI, **🧪 Evals** runs the evaluation. Docker: [6.6](#66-run-with-docker), Cloud Run: [7](#7-deploy-to-cloud-run).
 
 ### The teams
 
