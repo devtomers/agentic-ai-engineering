@@ -4,3 +4,5 @@
 .git
 #!include:.gitignore
 !evals/**/*.evalset.json
+!evals/*/okf/
+!evals/*/okf/**

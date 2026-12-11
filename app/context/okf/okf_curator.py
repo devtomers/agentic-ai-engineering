@@ -69,7 +69,7 @@ class CuratorDecision(BaseModel):
     update_of: str = Field(description="Id of the concept to update (only for update)")
 
 
-_PROMPT = """You curate the knowledge base (OKF) of a study assistant for the FHNW course
+CURATOR_RULES = """You curate the knowledge base (OKF) of a study assistant for the FHNW course
 "Agentic AI Engineering" (Google ADK, agents, workflows, A2A, MCP, RAG, memory, Cloud Run).
 The knowledge base holds short, linked, general concepts that every agent can reuse.
 
@@ -77,10 +77,15 @@ An agent has just answered a question using knowledge from OUTSIDE the knowledge
 (material below). Decide whether that answer contains LASTING, GENERAL knowledge that
 the knowledge base does not have yet – or that makes an existing concept clearly better.
 
+Judge the ANSWER, not the material: only knowledge that the answer itself explains can
+become a concept; the material is there to check it and to name the sources. Never mine
+the material for facts the answer does not explain.
+
 Choose "none" for: small talk; anything about the user personally (name, level, plans –
-that is Memory, not the knowledge base); one-off work (a summary of the user's own text,
-a quiz, a report); opinions; minor or uncertain facts not backed by the material;
-anything an existing concept already covers. When in doubt, choose "none".
+that is Memory, not the knowledge base); one-off work (a quiz question, a summary of the
+user's own text, a report, a to-do) – even if the material around it contains general
+facts; opinions; minor or uncertain facts not backed by the material; anything an
+existing concept already covers. When in doubt, choose "none".
 
 Choose "new" for a self-contained topic: a short title, a one-sentence description and
 a neutral Markdown body of 80-300 words with only facts backed by the material. Link
@@ -90,10 +95,15 @@ app), learned (anything else). Give the sources the facts come from (document na
 URLs from the material). Write in English.
 
 Choose "update" if an existing concept (shown in full below) is incomplete or wrong:
-update_of = its id, body = the COMPLETE improved body (keep what is right, add the new),
+update_of = its id, body = the COMPLETE improved body: start from the old body, keep
+every correct statement of it (do not shorten it) and add the new part,
 sources = its sources plus the new ones.
 
-## Existing concepts (id | title | description)
+Answer with the JSON object only.
+"""
+
+# The input of one decision (also used by the eval in evals/okf_curator/).
+CURATOR_INPUT = """## Existing concepts (id | title | description)
 {index}
 
 ## Closest existing concepts in full
@@ -108,6 +118,13 @@ sources = its sources plus the new ones.
 ## Material from outside the knowledge base
 {material}
 """
+
+
+def build_input(*, index: str, related: str, question: str, answer: str, agent: str, material: str) -> str:
+    """The curator's input: existing concepts, the closest ones in full, the exchange, the material."""
+    return CURATOR_INPUT.format(index=index or "(the knowledge base is empty)", related=related or "(none)",
+                                question=question[:2000], answer=answer[:6000], agent=agent,
+                                material=material[:_MAX_MATERIAL])
 
 
 # ── Reading the request ─────────────────────────────────────────────────
@@ -172,13 +189,14 @@ async def _decide(data: dict, agent_label: str) -> CuratorDecision:
     related = "\n\n".join(
         f"### {h['id']}\n{bundle.concepts[h['id']].body[:2500]}" for h in hits if h["id"] in bundle.concepts
     ) or "(none)"
-    prompt = _PROMPT.format(index=index, related=related, question=data["question"][:2000],
-                            answer=data["answer"][:6000], agent=agent_label, material=data["material"])
+    prompt = build_input(index=index, related=related, question=data["question"], answer=data["answer"],
+                         agent=agent_label, material=data["material"])
     client = default_model(config.OKF_CURATOR_MODEL).api_client
     response = await client.aio.models.generate_content(
         model=config.OKF_CURATOR_MODEL,
         contents=prompt,
         config=types.GenerateContentConfig(
+            system_instruction=CURATOR_RULES,
             response_mime_type="application/json", response_schema=CuratorDecision, temperature=0.2),
     )
     return CuratorDecision.model_validate_json(response.text)

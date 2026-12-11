@@ -241,7 +241,10 @@
             <div class="tp-team-name" id="tp-team-name"></div>
           </div>
         </div>
-        <span class="tp-status" id="tp-status">Idle</span>
+        <div class="tp-header-right">
+          <span class="tp-status" id="tp-status">Idle</span>
+          <button class="tp-topo-btn" onclick="showTopology()" title="The real ADK agent tree of this team (sub-agents, steps, tools, guards)">&#128506; Topology</button>
+        </div>
       </div>
       <div class="tp-stats" id="tp-stats"></div>
       <div class="tp-scroll">
@@ -321,7 +324,7 @@
 
   <!-- Topology: the real ADK agent tree of the selected agent / team -->
   <div id="topo-modal" class="modal-overlay" onclick="if (event.target === this) closeTopology()">
-    <div class="modal-box topo-box">
+    <div class="modal-box topo-box" tabindex="-1" role="dialog" aria-label="Topology">
       <button class="card-close" onclick="closeTopology()" title="Close">&times;</button>
       <div id="topo-content"></div>
     </div>

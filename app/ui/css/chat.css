@@ -1206,7 +1206,40 @@ header .status .dot.connected { background: #22c55e; }
 }
 .tp-status-running { background: var(--primary-light); color: var(--primary-hover); }
 .tp-status-waiting { background: #fef3c7; color: #92400e; }
-.tp-status-finished { background: var(--bg); color: var(--primary-hover); }
+.tp-status-finished { background: #dcfce7; color: #166534; }
+.tp-header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.tp-topo-btn {
+  font-size: 0.72rem;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tp-topo-btn:hover { background: var(--primary-light); border-color: var(--primary); }
+/* Finished request: a clear bar above the graph; all arrows stand still */
+.tp-finished {
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tp-finished-meta { font-weight: 500; font-size: 0.72rem; color: #15803d; }
+.tp-finished.fresh { animation: tp-finished-in 0.9s ease-out; }
+@keyframes tp-finished-in { 0% { opacity: 0; transform: translateY(-4px); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.6); }
+                            40% { opacity: 1; transform: none; box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.25); }
+                            100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); } }
+.tp-flow.final { opacity: 1; }
 
 .tp-stats {
   margin: 0 16px 8px;
@@ -1695,6 +1728,20 @@ body.tp-resizing { cursor: col-resize; user-select: none; }
   width: 95%;
   max-height: 90vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+/* The close button stays visible while the tree scrolls */
+.topo-box > .card-close {
+  position: sticky;
+  top: -20px;
+  float: right;
+  margin: -20px -22px 0 0;
+  z-index: 2;
+  background: var(--surface);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
 }
 .topo-legend { font-size: 0.75rem; margin: 6px 0 14px; color: var(--muted); }
 .topo-legend summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }

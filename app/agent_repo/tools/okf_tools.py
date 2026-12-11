@@ -12,13 +12,37 @@ tools – the agent explores it step by step instead of getting everything at on
    layer as *unverified* until the user reviews it.
 """
 
+import re
+from functools import lru_cache
+from pathlib import Path
+
 from google.adk.tools import ToolContext
 
+from app import config
 from app.agent_repo import team_controls as tc
-from app.context.okf import get_bundle
+from app.context.okf import OkfBundle, get_bundle
+
+# Evaluations can pin a fixed test knowledge base: session state "okf_fixture" = <name>
+# loads evals/<name>/okf/ instead of the live bundle (only from inside EVALS_PATH).
+OKF_FIXTURE = "okf_fixture"
 
 
-def okf_search(query: str) -> dict:
+@lru_cache(maxsize=8)
+def _fixture_bundle(name: str) -> OkfBundle | None:
+    if not re.fullmatch(r"[a-z0-9_]+", name):
+        return None
+    root = (Path(config.EVALS_PATH) / name / "okf").resolve()
+    if root.parent.parent != Path(config.EVALS_PATH).resolve() or not root.is_dir():
+        return None
+    return OkfBundle(root)
+
+
+def _bundle(tool_context: ToolContext | None) -> OkfBundle:
+    name = tool_context.state.get(OKF_FIXTURE) if tool_context is not None else None
+    return (_fixture_bundle(str(name)) if name else None) or get_bundle()
+
+
+def okf_search(query: str, tool_context: ToolContext) -> dict:
     """Search the course knowledge base (OKF) for concepts matching a query.
 
     Returns titles and one-line descriptions only; open a concept with `okf_read`.
@@ -29,7 +53,7 @@ def okf_search(query: str) -> dict:
     Returns:
         A dict with "status" and "results" (each with "id", "title", "type", "description", "tags").
     """
-    bundle = get_bundle()
+    bundle = _bundle(tool_context)
     if not bundle.concepts:
         return {"status": "unavailable", "message": "The knowledge base is empty."}
     results = bundle.search(query)
@@ -41,7 +65,7 @@ def okf_search(query: str) -> dict:
     return {"status": "ok", "results": results}
 
 
-def okf_read(concept: str) -> dict:
+def okf_read(concept: str, tool_context: ToolContext) -> dict:
     """Read one concept of the course knowledge base (OKF).
 
     Args:
@@ -52,14 +76,14 @@ def okf_read(concept: str) -> dict:
         A dict with the concept's "body" (Markdown), "sources", "trust", "status",
         "links_to" and "linked_from" (related concepts you can read next).
     """
-    bundle = get_bundle()
+    bundle = _bundle(tool_context)
     found = bundle.find(concept)
     if found is None:
         return {"status": "not_found", "message": f"No concept '{concept}'. Use okf_search to find its id."}
     return {"status": "ok", **bundle.detail(found)}
 
 
-def okf_browse(directory: str = "") -> dict:
+def okf_browse(tool_context: ToolContext, directory: str = "") -> dict:
     """List what the course knowledge base (OKF) contains in a directory.
 
     Args:
@@ -69,7 +93,7 @@ def okf_browse(directory: str = "") -> dict:
         A dict with the directory's "index" text, its "subdirectories" and its
         "concepts" (id, title, type, description).
     """
-    bundle = get_bundle()
+    bundle = _bundle(tool_context)
     listing = bundle.listing(directory)
     if not listing["index"] and not listing["concepts"] and not listing["subdirectories"]:
         return {"status": "not_found", "message": f"No directory '{directory}'.", "top_level": bundle.listing("")["subdirectories"]}

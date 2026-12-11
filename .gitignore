@@ -225,3 +225,4 @@ app/knowledge/okf/*
 !app/knowledge/okf/index.md
 !app/knowledge/okf/log.md
 evals/**/*.evalset.json
+evals/*/okf/

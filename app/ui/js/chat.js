@@ -1574,6 +1574,7 @@ function teamRunStarted(newRequest, text) {
     team.board = [];
   }
   team.running = true;
+  team.finishedAt = null;
   renderTeamPanel();
 }
 
@@ -1587,12 +1588,18 @@ function teamRunEnded() {
     team.feed.push({ end: true, text: "\u2713 " + (sepItem.intro ? "Introduction" : "Request " + team.requestNo) + " finished",
                      ts: lastItem.ts || Date.now() / 1000 });
   }
+  var wasRunning = team.running;
   team.running = false;
   var waiting = team.members.some(function (m) { return m.state === "waiting"; });
   if (!waiting) {
     team.members.forEach(function (m) {
       if (m.state === "working") { m.state = "done"; m.detail = "finished"; }
     });
+    if (wasRunning && team.flows.length) {
+      team.finishedAt = Date.now();
+      var lastTs = (team.feed[team.feed.length - 1] || {}).ts;
+      team.finishedTs = lastTs || Date.now() / 1000;
+    }
   }
   renderTeamPanel();
 }
@@ -1803,6 +1810,7 @@ function svgPath(a, b, bend) {
 
 function renderTeamGraph() {
   var L = layoutTeam(), pos = L.pos, H = L.height || TP_H;
+  var waiting = team.members.some(function (m) { return m.state === "waiting"; });
   var svg = '<svg viewBox="0 0 ' + TP_W + " " + H + '" class="tp-svg" role="img" aria-label="Live topology of the team">' +
     "<defs>" + ["base", "handoff", "delegate", "spawn", "external", "graph", "return", "return-blocked"].map(function (k) {
       return '<marker id="arr-' + k + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">' +
@@ -1853,13 +1861,15 @@ function renderTeamGraph() {
   groups.forEach(function (g, gi) {
     var f = g.f;
     if (!pos[f.from] || !pos[f.to]) return;
-    var latest = g.last === team.flows.length - 1;
+    // Only the newest arrow of a RUNNING request moves; once it has finished all arrows stand still.
+    var isLast = g.last === team.flows.length - 1;
+    var latest = isLast && (team.running || waiting);
     // Graph paths curve to the right, back edges of loops / routes run on the left.
     var bend = (12 + (gi % 3) * 5) * (f.kind === "graph" ? -1 : 1);
     if (L.center) bend = bendOutward(pos[f.from], pos[f.to], L.center, f.from === L.entry ? 60 : Math.abs(bend));
     var p = svgPath(pos[f.from], pos[f.to], bend);
     var label = g.count > 1 ? g.count + "\u00D7" : String(g.first + 1);
-    svg += '<path d="' + p.d + '" class="tp-flow flow-' + f.kind + (latest ? " latest" : "") + '" marker-end="url(#arr-' + f.kind + ')"/>' +
+    svg += '<path d="' + p.d + '" class="tp-flow flow-' + f.kind + (latest ? " latest" : isLast && team.finishedAt ? " final" : "") + '" marker-end="url(#arr-' + f.kind + ')"/>' +
       '<circle cx="' + p.bx.toFixed(1) + '" cy="' + p.by.toFixed(1) + '" r="' + (label.length > 2 ? 8 : 6.5) + '" class="tp-flow-badge flow-' + f.kind + '"/>' +
       '<text x="' + p.bx.toFixed(1) + '" y="' + (p.by + 3).toFixed(1) + '" class="tp-flow-num">' + label + "</text>";
   });
@@ -1890,10 +1900,26 @@ function renderTeamGraph() {
     return '<span class="tp-legend-item"><i class="tp-legend-line flow-' + k + '"></i>' + escapeHtml(l[1]) + "</span>";
   }).join("") + "</div>" : "";
   var caption = L.caption ? '<div class="tp-caption">' + escapeHtml(L.caption) + "</div>" : "";
-  tpGraphEl.innerHTML = svg + caption + legend;
+  tpGraphEl.innerHTML = finishedBanner() + svg + caption + legend;
   tpGraphEl.querySelectorAll(".tp-node.role-remote").forEach(function (g) {
     g.addEventListener("click", function () { showAgentCard(g.dataset.name); });
   });
+}
+
+/** "✓ Finished" bar above the graph once a request is done (fades in once, then stays). */
+function finishedBanner() {
+  if (!team.finishedAt || team.running) return "";
+  var lastSep = team.feed.map(function (f) { return !!f.sep; }).lastIndexOf(true);
+  var start = lastSep >= 0 ? team.feed[lastSep].ts : null;
+  var secs = start ? Math.max(0, team.finishedTs - start) : null;
+  var steps = team.flows.filter(function (f) { return f.kind.indexOf("return") !== 0; }).length;
+  var parts = [];
+  if (steps) parts.push(steps + (steps === 1 ? " step" : " steps"));
+  if (secs !== null && isFinite(secs)) parts.push(secs < 60 ? secs.toFixed(1) + " s" : Math.floor(secs / 60) + " min " + Math.round(secs % 60) + " s");
+  var fresh = Date.now() - team.finishedAt < 1500 ? " fresh" : "";
+  return '<div class="tp-finished' + fresh + '" role="status">\u2713 ' +
+    (team.graph || team.members.some(function (m) { return m.role === "step" || m.role === "node"; }) ? "Workflow finished" : "Request finished") +
+    (parts.length ? '<span class="tp-finished-meta">' + parts.join(" \u00B7 ") + "</span>" : "") + "</div>";
 }
 
 /** Bend of size *mag* whose curve runs on the side away from *c* (around a ring, not through it). */
@@ -2506,6 +2532,13 @@ document.addEventListener("keydown", function (e) {
 
 var topoModal = document.getElementById("topo-modal");
 var topoContentEl = document.getElementById("topo-content");
+var topoBox = topoModal.querySelector(".topo-box");
+// The wheel scrolls the dialog also when the pointer is on the dark backdrop around it.
+topoModal.addEventListener("wheel", function (e) {
+  if (topoBox.contains(e.target)) return;
+  e.preventDefault();
+  topoBox.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+}, { passive: false });
 
 var TOPO_EDGES = {
   transfer:   ["↪", "Sub-agents", "transfer_to_agent – the sub-agent takes over the conversation"],
@@ -2527,6 +2560,8 @@ var TOPO_TYPE_ICONS = {
 async function showTopology() {
   var agentId = selectedAgentId || defaultAgentId;
   topoModal.classList.add("visible");
+  topoBox.scrollTop = 0;
+  topoBox.focus({ preventScroll: true });  // arrow keys / PageDown / Space scroll the dialog
   topoContentEl.innerHTML = '<p class="card-loading">Reading the agent tree…</p>';
   try {
     var data = await (await fetch("/api/v1/topology?agent_id=" + encodeURIComponent(agentId))).json();
@@ -2538,7 +2573,9 @@ async function showTopology() {
 }
 
 function closeTopology() {
+  if (!topoModal.classList.contains("visible")) return;
   topoModal.classList.remove("visible");
+  if (document.activeElement && topoModal.contains(document.activeElement)) document.activeElement.blur();
 }
 
 function topoCount(node, acc) {

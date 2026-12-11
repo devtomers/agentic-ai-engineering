@@ -321,22 +321,15 @@ ADK emits OpenTelemetry spans for every agent run, model call and tool call; `ap
 
 ### 6.8 Evaluate an agent (ADK eval, 🧪 Evals page)
 
-`evals/` holds an ADK evaluation of the **Course Expert**:
+`evals/` holds three ADK evaluations – one folder per agent under test, each with `agent.py` (`root_agent`, the real agent – nothing copied), an **eval set** ([`EvalSet`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_set.py) with [`EvalCase`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_case.py)s) and `test_config.json` (default metrics and thresholds):
 
-| File | What it is |
-|---|---|
-| `evals/course_expert/agent.py` | `root_agent` = the real Course Expert (nothing copied) |
-| `evals/course_expert/course_expert_course.evalset.json` | **Eval set** ([`EvalSet`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_set.py)) with two **eval cases** ([`EvalCase`](https://github.com/google/adk-python/blob/main/src/google/adk/evaluation/eval_case.py)) about the course – **not in git** (course content); `.gcloudignore` uploads it to Cloud Build |
-| `evals/course_expert/test_config.json` | metrics and thresholds for `adk eval` |
+| Folder · eval set | What it checks | Cases | Default metrics |
+|---|---|---|---|
+| `course_expert` · `course_expert_course` | Does the **Course Expert** answer course questions correctly from the course documents? | `graph_workflow` (a lecture pattern this app demonstrates), `exam` | answer correct, answer rubrics, tool-use rubrics |
+| `okf_curator` · `okf_curator_decisions` | Does the **knowledge curator** decide right what goes into the knowledge base? Same rules, input and JSON schema as in the app (`CURATOR_RULES`, `build_input`, `CuratorDecision`), run as an `LlmAgent` with `output_schema`. | `small_talk`, `personal_facts`, `own_notes_summary`, `already_known` → **none**; `new_concept` → **new** (with sources); `update_concept` → **update** of `concepts/a2a` | answer correct (the decision vs. the reference), answer rubrics |
+| `okf_usage` · `okf_usage` | Does the agent **use what the knowledge base knows**? The Course Expert with a fixed test knowledge base (`evals/okf_usage/okf/`, two concepts), pinned by the session state `okf_fixture` – the live knowledge base stays untouched. | `covered_graph_workflow`, `covered_a2a` → `okf_read` of the concept; `not_covered_gke` → falls back to the course documents | tool trajectory (`IN_ORDER`), tool-use rubrics, answer rubrics |
 
-**The cases** – each stores the question, the expected tool call, a reference answer and rubrics for the LLM judge (the key facts of the answer, cites its source, searches the course material, uses course tools only):
-
-| Case | Topic |
-|---|---|
-| `graph_workflow` | a workflow pattern of the lecture that this app demonstrates (🕸️ Report Graph) |
-| `exam` | how the course exam is organised |
-
-The knowledge base starts empty, so the Course Expert answers from the course documents (RAG). The default metrics (`test_config.json`) are the three LLM-judge metrics: the search queries vary, so an exact tool trajectory is not a fair measure – tick it on the page to see it anyway.
+**Not in git:** the eval sets and the test knowledge base contain course content (`*.evalset.json`, `evals/*/okf/` are git-ignored); `.gcloudignore` uploads them to Cloud Build, so the deployed app has them. In the course eval the search queries vary, so an exact tool trajectory is not a fair measure – tick it on the page to see it anyway. All eval sets turn off knowledge-base writes (`team_okf_mode: off`), and evals run without the curator plugin, so an eval never changes the knowledge base.
 
 **🧪 Evals page (in the app, also on Cloud Run):** header → **🧪 Evals** (`/evals`).
 
@@ -358,6 +351,15 @@ The knowledge base starts empty, so the Course Expert answers from the course do
 | Effort | – | 8.3 s · 8,677 tokens · 2 tool calls | 8.0 s · 12,466 tokens · 3 tool calls |
 
 The knowledge base was empty, so in both cases the agent first searched it (`okf_search`, no hit) and then the course documents (`search_course_documents`), and cited them. The judge metrics can take a few minutes when the judge model is rate-limited (429 retries).
+
+**Knowledge-base evals** (11 Dec 2026, 1 run each, default metrics, judge `gemini-3.5-flash`):
+
+| Eval set | Result | Details |
+|---|---|---|
+| `okf_curator_decisions` | **✓ 6 of 6 passed** (also 12 of 12 with 2 runs per case) | every decision right (none / new / update), all rubrics 1.00; 1.8–8.1 s and 1.3k–2.7k tokens per decision (one LLM call) |
+| `okf_usage` | **✓ 3 of 3 passed** | tool trajectory, tool-use and answer rubrics all 1.00. Covered questions: `okf_read` of the concept, 3–5 tool calls, 8–16 s. The uncovered question fell back to the course documents correctly, but searched them 9 times (11 tool calls, 32 s, ~250k tokens) – the Course Expert keeps rephrasing when the documents have no clear answer. |
+
+The first curator run found a real weakness: when the question was personal but the material contained a course snippet, the curator proposed a concept from the material (`personal_facts` → `new`). `CURATOR_RULES` now says: judge the answer, not the material – and for an update keep every correct statement of the old concept.
 
 **ADK web UI:**
 
@@ -381,7 +383,7 @@ adk eval evals/course_expert evals/course_expert/course_expert_course.evalset.js
   --config_file_path evals/course_expert/test_config.json --print_detailed_results
 ```
 
-`adk web` and `adk eval` write their results to `evals/course_expert/.adk/eval_history/` (git-ignored). The eval set turns off knowledge-base writes (`team_okf_mode: off` in `session_input`), so an eval never changes the knowledge base.
+Same for the other folders (`adk eval evals/okf_curator evals/okf_curator/okf_curator_decisions.evalset.json --config_file_path evals/okf_curator/test_config.json`). `adk web` and `adk eval` write their results to `evals/<folder>/.adk/eval_history/` (git-ignored).
 
 ## 7. Deploy to Cloud Run
 
@@ -421,9 +423,9 @@ Each team shows a different level of how dynamic the collaboration is:
 | 4 | 🧠 **Orchestrator** | `spawn_specialist` builds a new `LlmAgent` at runtime | the model *creates* specialists |
 | 5 | 🤝 **Peer Team** | peers transfer to each other, shared board in state | the peers – no boss |
 
-**Team at work panel:** while a request runs it draws the team as a live graph – hubs for teams with a lead, a circle around the shared board for the Peer Team, the real graph from START for workflows. Nodes light up when their agent starts (`ProgressPlugin`, `before_agent_callback`), pulse while working, turn amber while waiting for you; every handoff, call and result is a numbered arrow. Below: activity log, members, your decisions, the plan (Level 3) or the board (Level 5), and counters. Members and edges come from the agent tree (`app/agent_repo/team_structure.py`), live states from `app/handlers/event_presenter.py`.
+**Team at work panel:** while a request runs it draws the team as a live graph – hubs for teams with a lead, a circle around the shared board for the Peer Team, the real graph from START for workflows. Nodes light up when their agent starts (`ProgressPlugin`, `before_agent_callback`), pulse while working, turn amber while waiting for you; every handoff, call and result is a numbered arrow; only the newest arrow moves while the request runs. When it is done, all arrows stand still and a green **✓ Workflow finished** bar shows the number of steps and the duration. Below: activity log, members, your decisions, the plan (Level 3) or the board (Level 5), and counters. Members and edges come from the agent tree (`app/agent_repo/team_structure.py`), live states from `app/handlers/event_presenter.py`.
 
-**🗺 Topology** shows the complete ADK agent tree (`GET /api/v1/topology`): types, models, tools, guards (callbacks) and which agents each may transfer to.
+**🗺 Topology** (header, and in the Team at work panel) shows the complete ADK agent tree (`GET /api/v1/topology`): types, models, tools, guards (callbacks) and which agents each may transfer to.
 
 **🎛️ Settings** controls levels 3–5 and external calls: max. worker calls (L3), new specialists *Off / Ask me / Auto* with limit and allowed tools (L4), peer handoffs (L5), external A2A calls (default *Ask me*). Settings are stored in the browser and sent with each message; defaults come from `TEAM_*` in `.env`. Code: `app/agent_repo/team_controls.py`.
 

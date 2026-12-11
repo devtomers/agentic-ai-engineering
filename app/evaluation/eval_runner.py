@@ -242,8 +242,9 @@ async def run_eval(agent: str, eval_set_id: str, *, case_ids: list[str] | None =
     eval_metrics = get_eval_metrics_from_config(eval_config)
 
     eval_set = EvalSet.model_validate_json(file.read_text(encoding="utf-8"))
-    rubric_texts = {r.rubric_id: r.rubric_content.text_property
-                    for c in eval_set.eval_cases for r in (c.rubrics or [])}
+    # Rubric ids are only unique within a case (e.g. "cites_kb" in several cases).
+    rubric_texts = {c.eval_id: {r.rubric_id: r.rubric_content.text_property for r in (c.rubrics or [])}
+                    for c in eval_set.eval_cases}
     manager = InMemoryEvalSetsManager()
     manager.create_eval_set(app_name=agent, eval_set_id=eval_set.eval_set_id)
     for case in eval_set.eval_cases:
@@ -274,7 +275,7 @@ async def run_eval(agent: str, eval_set_id: str, *, case_ids: list[str] | None =
     cases = []
     for cr in case_results:
         overall = [r for r in cr.overall_eval_metric_results if r.metric_name not in EFFICIENCY]
-        metric_rows = [_metric_result(r, rubric_texts) for r in overall]
+        metric_rows = [_metric_result(r, rubric_texts.get(cr.eval_id, {})) for r in overall]
         # The overall rubric rationale is only "aggregated" – take the judge's own words
         # from the invocation (one-turn cases) or join them per turn.
         per_turn: dict[tuple[str, str], list[str]] = {}

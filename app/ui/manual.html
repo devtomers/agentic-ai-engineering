@@ -241,7 +241,8 @@
       <ul>
         <li><b>Graph:</b> the team as it is built – a hub (lead in the middle) for Study Team and Orchestrator, a circle around the shared board for the Peer Team, the real workflow graph from START for Report Writer, Report Graph, Summarize + Evaluate and Deep Research. External A2A agents sit outside.</li>
         <li><b>Node states:</b> pulsing green = working · amber = waiting for your approval · ✓ = done · red = blocked · faded = idle. Hover a node for its role; click 🌐 KARP for its agent card.</li>
-        <li><b>Arrows</b> (numbered, newest animated): handoff (green), worker/step call (violet), new specialist (orange), external A2A call (blue), graph edge (teal), result back (dashed grey). Repeats show a counter like <code>5×</code>. A legend sits under the graph.</li>
+        <li><b>Finished</b>: when the request is done, a green bar <b>✓ Workflow finished</b> (or <b>✓ Request finished</b>) appears above the graph with the number of steps and the duration; the status turns green and no arrow moves any more.</li>
+        <li><b>Arrows</b> (numbered, the newest one moves while the request runs): handoff (green), worker/step call (violet), new specialist (orange), external A2A call (blue), graph edge (teal), result back (dashed grey). Repeats show a counter like <code>5×</code>. A legend sits under the graph.</li>
         <li><b>Counters</b> at the top: handoffs, worker calls, new specialists, external calls in this request.</li>
         <li><b>🕘 Activity:</b> everything the agents did in this conversation, grouped by request, newest first.</li>
         <li><b>✋ Your decisions:</b> each approval with your answer (waiting, approved, rejected, not answered).</li>
@@ -251,7 +252,7 @@
 
     <section id="topology">
       <h2>13. 🗺 Topology</h2>
-      <p>The <b>🗺 Topology</b> button in the header shows the complete agent tree of the selected agent or team, read from the running code: each agent’s type and model, its tools, its guards (limits and approval checks), whom it may hand over to, and the edges between agents (sub-agents, workflow steps in order / in parallel / repeated, agents used as tools, external A2A agents). <kbd>Esc</kbd> closes it.</p>
+      <p>The <b>🗺 Topology</b> button in the header (and in the Team at work panel) shows the complete agent tree of the selected agent or team, read from the running code: each agent’s type and model, its tools, its guards (limits and approval checks), whom it may hand over to, and the edges between agents (sub-agents, workflow steps in order / in parallel / repeated, agents used as tools, external A2A agents). Scroll with the mouse wheel (also over the dark background), <kbd>PgDn</kbd>/<kbd>Space</kbd> or the arrow keys; the × stays visible. <kbd>Esc</kbd> closes it.</p>
     </section>
 
     <section id="inspector">
@@ -270,7 +271,12 @@
       <h2>15. 🧪 Evals – how well does an agent do?</h2>
       <p><b>🧪 Evals</b> in the header opens the evaluation page. It runs an <i>eval set</i> – questions with the expected tool calls, a reference answer and rubrics – against the real agent and scores the result with ADK’s evaluation.</p>
       <ol>
-        <li><b>Eval set:</b> pick one; open a case to see its question, expected tool calls, reference answer and rubrics.</li>
+        <li><b>Eval set:</b> pick one; open a case to see its question, expected tool calls, reference answer and rubrics. There are three:
+          <ul>
+            <li><b>course_expert · Course Expert – course questions:</b> does the Course Expert answer course questions correctly?</li>
+            <li><b>okf_curator · Knowledge curator:</b> does the curator decide right what goes into the knowledge base (nothing for small talk, personal facts or your own notes; a new concept; an update)?</li>
+            <li><b>okf_usage · Knowledge base use:</b> with a small fixed test knowledge base – does the agent read the matching concept, and fall back to the course documents when it has nothing?</li>
+          </ul></li>
         <li><b>Metrics:</b> tick what to score and set each threshold (0–1). ⚖️ marks metrics an LLM judge scores. <b>Runs per case</b> (1–3) shows how stable the agent is.</li>
         <li><b>▶ Run eval</b> – takes about a minute per run.</li>
       </ol>
