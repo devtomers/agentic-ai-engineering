@@ -262,6 +262,7 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `RAG_EMBEDDING_MODEL` | `text-embedding-005` | Embedding model used when the RAG corpus is created |
 | `MEMORY_SCOPE` | `agentic_ai_engineering` | Memory Bank scope shared by all agents (one memory of the user instead of one per agent) |
 | `RAG_AUTO_SYNC` | `true` | On start, add files from `gs://<bucket>/rag/` that the corpus does not have yet |
+| `RAG_MAX_SEARCHES` | `3` | Max. course document searches per agent and request; after that `search_course_documents` returns `limit_reached` and the agent answers with what it found |
 | `OKF_PATH` | *(not set)* | OKF knowledge base; default `app/knowledge/okf`, which is part of the image (no cloud service, no cost) |
 | `TEAM_SPAWN_MODE` / `TEAM_HANDOFF_MODE` / `TEAM_EXTERNAL_MODE` | `ask` / `auto` / `ask` | Defaults for the agent team controls (`off`, `ask`, `auto`); users can change them in 🎛️ Settings. More limits: `TEAM_MAX_WORKER_CALLS`, `TEAM_MAX_SPAWNS`, `TEAM_SPAWN_TOOLS`, `TEAM_MAX_HANDOFFS`, `TEAM_MAX_EXTERNAL` (see `.env.example`). KARP calls send text to SoulDriver; Cloud Run's default egress reaches it |
 

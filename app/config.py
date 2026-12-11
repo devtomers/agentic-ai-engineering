@@ -160,6 +160,9 @@ RAG_CORPUS: str = os.getenv("RAG_CORPUS", "")
 # Upload files in gs://<GOOGLE_CLOUD_STORAGE_BUCKET>/rag/ that the corpus does not have yet,
 # in the background when the app starts ("false" to switch off).
 RAG_AUTO_SYNC: bool = os.getenv("RAG_AUTO_SYNC", "true").lower() == "true"
+# Max. course document searches per agent and request – stops an agent from rephrasing the
+# same question again and again when the documents have no answer.
+RAG_MAX_SEARCHES: int = max(1, int(os.getenv("RAG_MAX_SEARCHES", "3")))
 
 # OKF knowledge base: a directory of Markdown files in the Open Knowledge Format.
 # Part of the image, so it works locally and on Cloud Run without any cloud service.

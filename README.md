@@ -220,6 +220,7 @@ The **🔍 Inspector** at the bottom (**Ctrl+`** or **Alt+I**) shows what ADK re
 All agents share one **Vertex AI RAG Engine** corpus (created on the first start). Agents whose job is the lecture search it (Course Expert, Welcome, Tutor and the course-research steps of the teams).
 
 - **In the app:** **🗂️ RAG Docs** → drop PDF, Word, PowerPoint, text, Markdown or HTML (≤ 25 MB). The file goes to `gs://<bucket>/rag/` and straight into the corpus.
+- **Search budget:** `search_course_documents` allows `RAG_MAX_SEARCHES` (default 3) searches per agent and request and tells the agent how many are left; after that it returns `limit_reached`, so an agent says "the documents don't cover this" instead of rephrasing the same query again and again.
 - **Via the bucket:** copy files to `gs://<bucket>/rag/`; the app adds missing ones at start (`RAG_AUTO_SYNC`) and on **↻ Sync from bucket**. ✕ removes a document from corpus and bucket.
 
 **Cost:** the corpus lives in a *RagManagedDb* (Basic tier), billed around the clock – about **2.5 CHF per day** in `europe-west3`, even when idle. Switch it off when you don't need RAG:
@@ -357,7 +358,7 @@ The knowledge base was empty, so in both cases the agent first searched it (`okf
 | Eval set | Result | Details |
 |---|---|---|
 | `okf_curator_decisions` | **✓ 6 of 6 passed** (also 12 of 12 with 2 runs per case) | every decision right (none / new / update), all rubrics 1.00; 1.8–8.1 s and 1.3k–2.7k tokens per decision (one LLM call) |
-| `okf_usage` | **✓ 3 of 3 passed** | tool trajectory, tool-use and answer rubrics all 1.00. Covered questions: `okf_read` of the concept, 3–5 tool calls, 8–16 s. The uncovered question fell back to the course documents correctly, but searched them 9 times (11 tool calls, 32 s, ~250k tokens) – the Course Expert keeps rephrasing when the documents have no clear answer. |
+| `okf_usage` | **✓ 3 of 3 passed** | tool trajectory, tool-use and answer rubrics all 1.00. Covered questions: `okf_read` of the concept, 3–5 tool calls, 8–16 s. The uncovered question fell back to the course documents correctly, but searched them 9 times (11 tool calls, 32 s, ~250k tokens) – the Course Expert kept rephrasing when the documents had no clear answer. Fixed: a search budget (`RAG_MAX_SEARCHES`, default 3 per agent and request) and a prompt rule to stop after two searches without an answer. |
 
 The first curator run found a real weakness: when the question was personal but the material contained a course snippet, the curator proposed a concept from the material (`personal_facts` → `new`). `CURATOR_RULES` now says: judge the answer, not the material – and for an update keep every correct statement of the old concept.
 

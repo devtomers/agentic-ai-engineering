@@ -3,7 +3,9 @@
 import asyncio
 
 import structlog
+from google.adk.tools import ToolContext
 
+from app import config
 from app.context.rag.rag_engine_handler import _rag, rag_engine_handler
 
 logger = structlog.get_logger(__name__)
@@ -26,15 +28,33 @@ def _retrieve(query: str) -> list[dict]:
     ]
 
 
-async def search_course_documents(query: str) -> dict:
+async def search_course_documents(query: str, tool_context: ToolContext) -> dict:
     """Search the course documents (RAG corpus) for passages relevant to a query.
+
+    Each search returns the 5 best passages. You have a small budget of searches per
+    question ("searches_left"): if the passages do not answer the question, the documents
+    most likely do not cover it – say so instead of rephrasing the same query.
 
     Args:
         query: What to look for, e.g. "evaluation of agents" or "project deadline".
 
     Returns:
-        A dict with "status" and, if found, "passages" (each with "source" and "text").
+        A dict with "status", "searches_left" and, if found, "passages" (each with "source" and "text").
     """
+    # Budget per agent and request ("temp:" state lives only for this request).
+    key = f"temp:doc_searches:{tool_context.agent_name}"
+    used = int(tool_context.state.get(key, 0) or 0)
+    if used >= config.RAG_MAX_SEARCHES:
+        return {
+            "status": "limit_reached",
+            "message": (
+                f"You have already searched the course documents {used} times for this request. "
+                "Do not search again: answer with what you found, and say clearly that the course "
+                "documents do not cover the rest."
+            ),
+        }
+    tool_context.state[key] = used + 1
+    left = config.RAG_MAX_SEARCHES - used - 1
     if not rag_engine_handler.available:
         return {"status": "unavailable", "message": "The course document store is not available."}
     try:
@@ -45,9 +65,10 @@ async def search_course_documents(query: str) -> dict:
     if not passages:
         return {
             "status": "no_results",
+            "searches_left": left,
             "message": (
                 "No matching passages. The corpus may be empty – documents can be added "
                 "in the 'RAG Docs' panel of the Course Expert."
             ),
         }
-    return {"status": "ok", "passages": passages}
+    return {"status": "ok", "searches_left": left, "passages": passages}
