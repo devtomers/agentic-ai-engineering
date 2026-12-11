@@ -20,6 +20,7 @@ import asyncio
 import os
 import tempfile
 import threading
+import time
 from functools import cache
 from pathlib import PurePosixPath
 
@@ -119,18 +120,31 @@ def _get_or_create_corpus() -> str | None:
         return None
 
 
+_RETRY_INIT_AFTER = 60  # seconds: try again after RAG Engine was unavailable (e.g. switched off)
+
+
+def corpus_gone(e: Exception) -> bool:
+    """True if *e* says the corpus no longer exists (deleted, or RAG Engine switched off)."""
+    code = getattr(e, "code", None) or getattr(e, "status_code", None)
+    text = str(e)
+    return code == 404 or "unprovisioned" in text or ("corpus" in text.lower() and "NOT_FOUND" in text)
+
+
 class RagEngineHandler:
     """Provides a configured RAG corpus for document retrieval.
 
     Initialisation is lazy and best-effort: the first access to
     ``corpus_name`` or ``available`` triggers corpus provisioning.
-    If the corpus cannot be created, ``corpus_name`` stays ``None``
-    and the RAG agent is not available.
+    If the corpus cannot be created, ``corpus_name`` stays ``None`` and RAG is
+    not available – the next access after ``_RETRY_INIT_AFTER`` seconds tries again,
+    so the app recovers when RAG Engine is switched on without a restart.
+    ``forget()`` drops a corpus that turned out to be gone, so it is looked up again.
     """
 
     def __init__(self) -> None:
         self._corpus_name: str | None = None
         self._initialized = False
+        self._failed_at = 0.0
         self._lock = threading.Lock()
         # Uploads, deletions, syncs and imports change the corpus and the bucket folder
         # together – one at a time, so a sync never sees a half-deleted document.
@@ -138,16 +152,26 @@ class RagEngineHandler:
 
     def _ensure_initialized(self) -> None:
         """Lazy-init: provision the corpus on first access (thread-safe)."""
-        if self._initialized:
+        if self._initialized and (self._corpus_name or time.monotonic() - self._failed_at < _RETRY_INIT_AFTER):
             return
         with self._lock:
-            if self._initialized:          # double-check after acquiring lock
-                return
+            if self._initialized and (self._corpus_name or time.monotonic() - self._failed_at < _RETRY_INIT_AFTER):
+                return                     # double-check after acquiring lock
             try:
                 self._corpus_name = _get_or_create_corpus()
             except Exception:
                 logger.warning("RAG engine init failed", exc_info=True)
+            if not self._corpus_name:
+                self._failed_at = time.monotonic()
             self._initialized = True
+
+    def forget(self) -> None:
+        """The corpus is gone (deleted, RAG Engine switched off): look it up again next time."""
+        with self._lock:
+            if self._corpus_name:
+                logger.warning("RAG corpus is gone – it is looked up again", corpus_name=self._corpus_name)
+            self._corpus_name = None
+            self._initialized = False
 
     @property
     def corpus_name(self) -> str | None:
@@ -233,6 +257,8 @@ class RagEngineHandler:
             return await asyncio.to_thread(self._list_files_sync)
         except Exception as e:
             logger.error("Failed to list RAG files", error=str(e))
+            if corpus_gone(e):
+                self.forget()
             return []
 
     def _delete_file_sync(self, file_name: str) -> dict:
@@ -331,6 +357,9 @@ class RagEngineHandler:
             return await asyncio.to_thread(self._sync_bucket_sync)
         except Exception as e:
             logger.error("RAG bucket sync failed", error=str(e))
+            if corpus_gone(e):
+                self.forget()
+                return {"status": "error", "message": "The RAG corpus was gone – try again; the app looks it up or creates it anew."}
             return {"status": "error", "message": str(e)}
 
     async def delete_file(self, file_name: str) -> dict:

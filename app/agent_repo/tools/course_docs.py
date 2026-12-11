@@ -6,7 +6,7 @@ import structlog
 from google.adk.tools import ToolContext
 
 from app import config
-from app.context.rag.rag_engine_handler import _rag, rag_engine_handler
+from app.context.rag.rag_engine_handler import _rag, corpus_gone, rag_engine_handler
 
 logger = structlog.get_logger(__name__)
 
@@ -75,6 +75,8 @@ async def search_course_documents(query: str, tool_context: ToolContext) -> dict
                 await asyncio.sleep(delay)
     except Exception as e:
         logger.warning("Course document search failed", error=str(e))
+        if corpus_gone(e):
+            rag_engine_handler.forget()
         return {"status": "error", "message": f"Search failed: {e}"}
     if not passages:
         return {

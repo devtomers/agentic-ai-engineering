@@ -240,10 +240,12 @@ P=<project-id>; L=europe-west3; URL="https://$L-aiplatform.googleapis.com/v1beta
 # off – deletes the RAG database and corpus (the files stay in gs://<bucket>/rag/)
 curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" \
      -d '{"ragManagedDbConfig": {"unprovisioned": {}}}' "$URL"
-# on again – then restart the app: it recreates the corpus from the bucket
+# on again – the running app notices it within a minute and creates a new, empty corpus
 curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" \
      -d '{"ragManagedDbConfig": {"basic": {}}}' "$URL"
 ```
+
+Then fill the new corpus from the bucket: **🗂️ RAG Docs → ↻ Sync from bucket** (or restart the app – it syncs at start). While RAG is off, agents say that the course documents are not available; the app needs no restart when it comes back (it looks the corpus up again after 60 s, and a corpus that has disappeared is looked up anew).
 
 ### 6.4 Knowledge base (OKF)
 
