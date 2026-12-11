@@ -66,6 +66,7 @@ _BLOCKED_STATUSES = {
     "handoff_rejected_by_user": "⛔ Handoff rejected – {author} finishes the task",
     "handoff_limit_reached": "⛔ Handoff limit reached – {author} finishes the task",
     "external_disabled": "⛔ External agents are switched off",
+    "okf_disabled": "⛔ Writing to the knowledge base is switched off",
     "unreachable": "⚠️ The external agent did not answer",
 }
 

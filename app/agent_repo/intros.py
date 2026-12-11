@@ -41,7 +41,7 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 
 **What I can do:** research current information on the web and answer with sources.
 
-**How I'm organized:** one agent with the built-in `google_search` tool (Gemini grounding).
+**How I'm organized:** one agent with the built-in `google_search` tool (Gemini grounding) and the knowledge base tools `okf_search` / `okf_read` / `okf_propose` (it can save what it found when you ask).
 
 🧠 **Memory:** I read your shared memory and add what I learn about you.
 
@@ -72,7 +72,7 @@ Hi! 👋 I'm the **teaching assistant** of the Agentic AI Engineering lecture.
 - Explain what you got wrong.
 - **Remember your progress** across conversations (Memory Bank), so I can repeat your weak topics.
 
-**How I'm organized:** one agent with `preload_memory` (loads what I remember about you), the knowledge base tools (`okf_search`, `okf_read`), `search_course_documents` and `load_artifacts`. After each answer, the app saves new facts to memory.
+**How I'm organized:** one agent with `preload_memory` (loads what I remember about you), the knowledge base tools (`okf_search`, `okf_read`, `okf_browse`), `search_course_documents` and `load_artifacts`. After each answer, the app saves new facts to memory.
 
 🧠 **Memory:** the memory is shared – the other agents also know your weak topics.
 

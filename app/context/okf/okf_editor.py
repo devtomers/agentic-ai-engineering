@@ -15,7 +15,9 @@ from datetime import datetime, timezone
 import yaml
 
 from app import config
-from app.context.okf.okf_handler import PROPOSALS_DIR, _split_frontmatter, get_bundle, get_proposals, reload
+from app.context.okf.okf_handler import (
+    PROPOSALS_DIR, _split_frontmatter, get_bundle, get_proposals, normalize_type, reload,
+)
 from app.context.okf.okf_store import get_store
 
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -24,7 +26,6 @@ LEARNED_DIR = "learned"
 # The bundle starts empty – these are the directories concepts can be added to.
 DIRECTORIES = ("concepts", "workflows", "course", "project", LEARNED_DIR)
 MAX_BODY = 20_000
-CONCEPT_TYPES = ("Concept", "Reference", "Comparison", "How-to", "Course Info")
 
 
 def _now() -> str:
@@ -56,7 +57,7 @@ def propose_concept(
     body: str,
     by: str,
     directory: str = LEARNED_DIR,
-    concept_type: str = "Concept",
+    concept_type: str = "",
     tags: list[str] | None = None,
     sources: list[dict] | None = None,
     update_of: str | None = None,
@@ -102,7 +103,8 @@ def propose_concept(
         action = "Added"
 
     meta.update({
-        "type": concept_type if concept_type in CONCEPT_TYPES else str(meta.get("type") or "Concept"),
+        # A valid new type wins; an update without one keeps the old type.
+        "type": normalize_type(concept_type) or normalize_type(meta.get("type")) or "Concept",
         "title": title,
         "description": description,
         "tags": [str(t).strip().lower() for t in (tags or meta.get("tags") or []) if str(t).strip()][:8],

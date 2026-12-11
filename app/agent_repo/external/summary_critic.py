@@ -48,7 +48,7 @@ async def ask_summary_critic(summary: str, source: str, tool_context: ToolContex
     """Have the summary evaluated by the Summary Critic, an external agent (A2A).
 
     It judges coverage, faithfulness (no invented facts), conciseness and clarity and
-    returns a JSON evaluation. The call needs the user's permission (data leaves the app).
+    returns a JSON evaluation. The call may need the user's permission, depending on their settings (data leaves the app).
 
     Args:
         summary: The complete summary to evaluate.

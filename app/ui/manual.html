@@ -88,7 +88,7 @@
       <h2>2. The screen</h2>
       <table>
         <tr><th>Area</th><th>What it does</th></tr>
-        <tr><td><b>Header</b></td><td>Connection status, ID of the open conversation, <b>🗺 Topology</b> (agent tree), <b>New Session</b> (new conversation with the current agent), <b>🧪 Evals</b> (evaluation page), <b>❓ Manual</b> (this page).</td></tr>
+        <tr><td><b>Header</b></td><td>Connection status, ID of the open conversation, <b>New Session</b> (new conversation with the current agent), <b>🧪 Evals</b> (evaluation page), <b>❓ Manual</b> (this page).</td></tr>
         <tr><td><b>Sidebar</b> (left)</td><td>🤖 Agents · 👥 Teams · 📎 Artifacts · 🧠 Memory · 🗂️ RAG Docs · 📖 Knowledge (OKF) · 🎛️ Settings. The buttons stay at the top while the list scrolls.</td></tr>
         <tr><td><b>Tabs</b> (above the chat)</td><td>One tab per open conversation, <b>Close others</b>, <b>🕘</b> all conversations.</td></tr>
         <tr><td><b>Chat</b></td><td>Messages, status lines, approval cards, the 📎 upload button (for agents that read files) and the input field.</td></tr>
@@ -104,7 +104,7 @@
         <tr><th>Agent</th><th>Use it for</th><th>Knows / uses</th></tr>
         <tr><td>👋 <b>Welcome</b></td><td>Help with setting up and running the project, questions about the lecture (content, deadlines, exam), resources for the next sessions.<br><span class="try">“When is the project due?”</span></td><td>Knowledge base, course documents, memory</td></tr>
         <tr><td>📝 <b>Summarizer</b></td><td>Summarize a pasted text or an uploaded file; looks up missing background on the web.<br><span class="try">Upload a PDF: “Summarize it in 5 bullet points.”</span></td><td>Your uploads, Google Search, memory</td></tr>
-        <tr><td>🔎 <b>Researcher</b></td><td>Current information from the web, with sources.<br><span class="try">“What’s new in Google ADK 2?”</span></td><td>Google Search, memory</td></tr>
+        <tr><td>🔎 <b>Researcher</b></td><td>Current information from the web, with sources.<br><span class="try">“What’s new in Google ADK 2?”</span></td><td>Google Search, knowledge base, memory</td></tr>
         <tr><td>📚 <b>Course Expert</b></td><td>Answers <i>only</i> from the course material and cites it. Says so if the material doesn’t cover the question.<br><span class="try">“Which workflow types does the lecture distinguish?”</span></td><td>Knowledge base, course documents, memory</td></tr>
         <tr><td>🧑‍🏫 <b>Tutor</b></td><td>Quizzes you on a topic, the course documents or an uploaded file and explains mistakes. Remembers your weak topics.<br><span class="try">“Quiz me on multi-agent workflows – 3 questions.”</span></td><td>Knowledge base, course documents, your uploads, memory</td></tr>
         <tr><td>🌐 <b>KARP Fact-Checker</b> <span class="chip">A2A</span></td><td>Has a claim checked by KARP, an external agent of another company (SoulDriver). KARP asks GPT, Gemini, Grok and Claude.<br><span class="try">“Check: The Eiffel Tower is 330 m tall.”</span></td><td>External agent over A2A – your claim leaves the app (see <a href="#settings">Settings</a>)</td></tr>
@@ -178,7 +178,7 @@
       <p>The agents remember facts about you across conversations – your level, preferences, weak topics, plans. There is <b>one shared memory</b>: what you tell the Researcher, the Tutor also knows.</p>
       <ul>
         <li><b>🧠 Memory</b> lists the remembered facts with their date.</li>
-        <li>Facts are extracted in the background after each request of the single agents, Study Team, Orchestrator and Peer Team – the answer is not delayed.</li>
+        <li>Facts are extracted in the background after each request of the single agents (except the KARP Fact-Checker), Study Team, Orchestrator and Peer Team – the answer is not delayed.</li>
         <li>Fixed workflows (Report Writer, Report Graph, Summarize + Evaluate) don’t use memory. Agents that talk to <b>external</b> services (KARP, Summary Critic) never see it.</li>
         <li>Each agent’s introduction says how it uses memory.</li>
       </ul>
@@ -200,7 +200,8 @@
       <h2>10. 📖 Knowledge (OKF) – the knowledge base</h2>
       <p>Short, linked concepts in the <i>Open Knowledge Format</i>. <b>It starts empty</b> and only holds what the app learns while running – lecture concepts, workflow patterns, course organisation and how this app works. Agents check it before the course documents – it is fast and free.</p>
       <ul>
-        <li>The list is grouped by directory (Concepts, Workflows, Course, Project). The search box filters titles, tags and descriptions.</li>
+        <li>The list is grouped by directory: <b>Concepts</b> (lecture concepts), <b>Workflows</b> (workflow patterns), <b>Course</b> (organisation, exam), <b>Project</b> (this app), <b>Learned</b> (anything else). The search box filters titles, tags and descriptions.</li>
+        <li>Each concept has a <b>type</b> (hover it for its meaning): <i>Concept</i> (what something is), <i>Workflow Pattern</i> (how agents are wired together), <i>Comparison</i> (side by side), <i>Playbook</i> (steps to do something), <i>Reference</i> (facts to look up) or <i>Course Info</i> (organisation, dates, exam). Agents can search for one type only, e.g. only comparisons.</li>
         <li>Click a concept to read it: type, tags, <b>trust level</b> (<i>unverified</i> = written by an LLM, not yet checked by a person), sources with footnotes, and the concepts it <b>links to</b> and is <b>linked from</b>. Links in the text open the target concept.</li>
         <li>In the chat, 📖 status lines show when an agent searches or reads a concept.</li>
       </ul>
@@ -252,7 +253,7 @@
 
     <section id="topology">
       <h2>13. 🗺 Topology</h2>
-      <p>The <b>🗺 Topology</b> button in the header (and in the Team at work panel) shows the complete agent tree of the selected agent or team, read from the running code: each agent’s type and model, its tools, its guards (limits and approval checks), whom it may hand over to, and the edges between agents (sub-agents, workflow steps in order / in parallel / repeated, agents used as tools, external A2A agents). Scroll with the mouse wheel (also over the dark background), <kbd>PgDn</kbd>/<kbd>Space</kbd> or the arrow keys; the × stays visible. <kbd>Esc</kbd> closes it.</p>
+      <p>The <b>🗺 Topology</b> button in the Team at work panel (top right, under the status) shows the complete agent tree of the selected team, read from the running code: each agent’s type and model, its tools, its guards (limits and approval checks), whom it may hand over to, and the edges between agents (sub-agents, workflow steps in order / in parallel / repeated, agents used as tools, external A2A agents). Scroll with the mouse wheel (also over the dark background), <kbd>PgDn</kbd>/<kbd>Space</kbd> or the arrow keys; the × stays visible. <kbd>Esc</kbd> closes it.</p>
     </section>
 
     <section id="inspector">

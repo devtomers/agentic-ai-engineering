@@ -146,7 +146,7 @@ Cloud Build runs in Google Cloud, so you don't need Docker locally. The pipeline
 3. Fills in the project ID, the project number and the build ID tag in `deploy/service.yaml`, then deploys a new Cloud Run revision
 4. Allows public access, so the chat UI opens without login (see [1.6](#16-public-access))
 
-`gcloud builds submit` uploads your local files, including uncommitted changes. `.gcloudignore` decides what is left out: everything in `.gitignore` (such as `.env`, `.venv` and `data/`), **except** the course part of the OKF knowledge base (`app/knowledge/okf/concepts/`, `workflows/`, `course/`). Those files are written from the course material, so git ignores them, but the deployed app needs them. Check the upload list with `gcloud meta list-files-for-upload .`.
+`gcloud builds submit` uploads your local files, including uncommitted changes. `.gcloudignore` decides what is left out: everything in `.gitignore` (such as `.env`, `.venv` and `data/`), **except** the eval sets (`evals/**/*.evalset.json`) and the test knowledge base of the OKF eval (`evals/*/okf/`). They contain course questions, so git ignores them, but the 🧪 Evals page of the deployed app needs them. The knowledge base itself is not in the image – it lives in `gs://<bucket>/okf/`. Check the upload list with `gcloud meta list-files-for-upload .`.
 
 ### 1.5 Deploy manually (step by step)
 
@@ -265,6 +265,10 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `RAG_MAX_SEARCHES` | `3` | Max. course document searches per agent and request; after that `search_course_documents` returns `limit_reached` and the agent answers with what it found |
 | `OKF_PATH` | *(not set)* | OKF knowledge base; default `app/knowledge/okf`, which is part of the image (no cloud service, no cost) |
 | `TEAM_SPAWN_MODE` / `TEAM_HANDOFF_MODE` / `TEAM_EXTERNAL_MODE` | `ask` / `auto` / `ask` | Defaults for the agent team controls (`off`, `ask`, `auto`); users can change them in 🎛️ Settings. More limits: `TEAM_MAX_WORKER_CALLS`, `TEAM_MAX_SPAWNS`, `TEAM_SPAWN_TOOLS`, `TEAM_MAX_HANDOFFS`, `TEAM_MAX_EXTERNAL` (see `.env.example`). KARP calls send text to SoulDriver; Cloud Run's default egress reaches it |
+| `TEAM_OKF_MODE` / `TEAM_MAX_OKF` | `ask` / `2` | May agents write to the knowledge base on request (`okf_propose`), and how many changes per request |
+| `OKF_CURATOR_MODE` / `OKF_CURATOR_MAX_PER_DAY` / `OKF_CURATOR_MODEL` | `suggest` / `10` / default model | Knowledge curator for all agents: `off`, `suggest` (you accept) or `auto`; daily limit; model |
+| `OKF_LEARNED_STORE` / `OKF_LEARNED_PREFIX` | `gcs` / `okf/` | Where the learned knowledge base lives (`gs://<bucket>/okf/`; `local` = `data/okf_learned/`) |
+| `A2A_TIMEOUT` | `120` | Timeout in seconds for one call to an external A2A agent |
 
 **Service settings in `deploy/service.yaml`:** 0–3 instances (no cost while idle; the first request after a pause starts an instance in a few seconds), 1 CPU, **1 GiB** memory (~200 MiB idle, headroom for document uploads), and a request timeout of **3600 s** – the maximum. The timeout also limits how long a WebSocket stays open; the chat reconnects automatically after it.
 

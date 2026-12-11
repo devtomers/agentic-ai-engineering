@@ -297,6 +297,11 @@ function switchSidebarTab(tab) {
 // detail view with the rendered text, sources, trust level, links and backlinks.
 
 var okfData = null;
+/** What a concept type means (from GET /api/v1/okf → "types"), shown as a tooltip. */
+function okfTypeMeaning(type) {
+  var meaning = okfData && okfData.types ? okfData.types[type] : "";
+  return meaning ? type + ": " + meaning : "";
+}
 var okfReviewOnly = false;  // filter: only concepts that agents added or changed and you haven't checked
 var OKF_DIR_LABELS = { learned: "Learned (added by agents)", concepts: "Concepts", workflows: "Workflow patterns", course: "Course", project: "This project", "": "Top level" };
 var OKF_TRUST = {
@@ -523,7 +528,7 @@ function renderOkfList(query) {
       var origin = OKF_ORIGIN[c.origin];
       var badge = (origin ? ' <span class="okf-origin" title="' + origin[1] + '">' + origin[0] + "</span>" : "") +
         (okfNeedsReview(c) ? ' <span class="okf-origin" title="unverified – check it">\u26AA</span>' : "");
-      row.innerHTML = '<div class="okf-name">' + escapeHtml(c.title) + ' <span class="okf-type">' + escapeHtml(c.type) + "</span>" + badge + "</div>" +
+      row.innerHTML = '<div class="okf-name">' + escapeHtml(c.title) + ' <span class="okf-type" title="' + escapeHtml(okfTypeMeaning(c.type)) + '">' + escapeHtml(c.type) + "</span>" + badge + "</div>" +
         '<div class="okf-row-desc">' + escapeHtml(c.description) + "</div>";
       row.onclick = function () { openOkfConcept(c.id); };
       list.appendChild(row);
@@ -552,7 +557,7 @@ async function openOkfConcept(id) {
   detail.innerHTML =
     '<button class="okf-back" onclick="renderOkfList(document.getElementById(\'okf-search\').value)">\u2190 All concepts</button>' +
     '<div class="okf-d-title">' + escapeHtml(c.title) + "</div>" +
-    '<div class="okf-d-meta"><span class="okf-type">' + escapeHtml(c.type) + '</span> <code>' + escapeHtml(c.id) + "</code></div>" +
+    '<div class="okf-d-meta"><span class="okf-type" title="' + escapeHtml(okfTypeMeaning(c.type)) + '">' + escapeHtml(c.type) + '</span> <code>' + escapeHtml(c.id) + "</code></div>" +
     '<div class="okf-d-meta" title="' + escapeHtml(trust[1]) + '">' + trust[0] + " " + escapeHtml(c.trust) +
       (c.status !== "stable" ? " \u00B7 " + escapeHtml(c.status) : "") +
       (c.freshness !== "fresh" ? " \u00B7 \u26A0 " + escapeHtml(c.freshness) : "") +
@@ -3019,7 +3024,7 @@ function renderInspectorTimeline() {
     (e.function_responses || []).forEach(function (r) {
       var c = calls[r.id];
       if (c && e.timestamp > c.t) {
-        var isExt = c.name === "ask_karp";
+        var isExt = c.name === "ask_karp" || c.name === "ask_summary_critic";  // A2A calls
         bar("🛠 " + c.name, c.t, e.timestamp, isExt ? "tool external" : "tool", c.by + " → " + c.name + ": " + (e.timestamp - c.t).toFixed(2) + " s");
       }
     });

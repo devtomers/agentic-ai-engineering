@@ -41,6 +41,16 @@ uv run uvicorn agentic_ai_main:app --port 8000
 
 Open **http://localhost:8000** – the Welcome agent answers. Next: pick an agent or team in the sidebar, **❓ Manual** explains the UI, **🧪 Evals** runs the evaluation. Docker: [6.6](#66-run-with-docker), Cloud Run: [7](#7-deploy-to-cloud-run).
 
+> **No course content included.** For copyright reasons this repository contains no course material – no slides, no knowledge, no course eval questions. The app runs right away, but the course-specific parts only work fully once you add your own material:
+>
+> | What | State after cloning | What to do |
+> |---|---|---|
+> | **Course documents (RAG)** | empty corpus | Upload the lecture slides in **🗂️ RAG Docs** (or copy them to `gs://<bucket>/rag/`) – [6.3](#63-add-course-documents-rag). Until then the Course Expert, Welcome agent, Tutor and the course-research steps of the teams answer that the course documents do not cover the question. |
+> | **Knowledge base (OKF)** | empty | Nothing – it grows by itself while you use the app (knowledge curator, [6.4](#64-knowledge-base-okf)), best once the course documents are in. |
+> | **Eval sets** | not included | The 🧪 Evals page lists no sets until you add `*.evalset.json` files to `evals/<agent>/` (and the test knowledge base `evals/okf_usage/okf/`) – format in [6.8](#68-evaluate-an-agent-adk-eval--evals-page). |
+>
+> Everything else – web research, summaries, reports, quizzes and all team patterns – works without it.
+
 ### Contents
 
 - [The teams](#the-teams)
@@ -217,10 +227,10 @@ The **🔍 Inspector** at the bottom (**Ctrl+`** or **Alt+I**) shows what ADK re
 
 ### 6.3 Add course documents (RAG)
 
-All agents share one **Vertex AI RAG Engine** corpus (created on the first start). Agents whose job is the lecture search it (Course Expert, Welcome, Tutor and the course-research steps of the teams).
+All agents share one **Vertex AI RAG Engine** corpus (created empty on the first start – the repository ships no documents, add the lecture slides yourself). Agents whose job is the lecture search it (Course Expert, Welcome, Tutor and the course-research steps of the teams).
 
 - **In the app:** **🗂️ RAG Docs** → drop PDF, Word, PowerPoint, text, Markdown or HTML (≤ 25 MB). The file goes to `gs://<bucket>/rag/` and straight into the corpus.
-- **Search budget:** `search_course_documents` allows `RAG_MAX_SEARCHES` (default 3) searches per agent and request and tells the agent how many are left; after that it returns `limit_reached`, so an agent says "the documents don't cover this" instead of rephrasing the same query again and again.
+- **Search budget:** `search_course_documents` allows `RAG_MAX_SEARCHES` (default 3) searches per agent and request and tells the agent how many are left; after that it returns `limit_reached`, so an agent says "the documents don't cover this" instead of rephrasing the same query again and again. A server error of RAG Engine (it happens now and then, especially right after it was switched on) is retried twice before the agent is told the search failed.
 - **Via the bucket:** copy files to `gs://<bucket>/rag/`; the app adds missing ones at start (`RAG_AUTO_SYNC`) and on **↻ Sync from bucket**. ✕ removes a document from corpus and bucket.
 
 **Cost:** the corpus lives in a *RagManagedDb* (Basic tier), billed around the clock – about **2.5 CHF per day** in `europe-west3`, even when idle. Switch it off when you don't need RAG:
@@ -245,6 +255,27 @@ A second, free knowledge source in the [Open Knowledge Format](https://github.co
 | Finding things | semantic search (embeddings) | search titles/tags, open a concept, follow its links (*progressive context loading*) |
 | Where | RAG Engine (~2.5 CHF/day) | Markdown files in `gs://<bucket>/okf/` – free |
 | Provenance | document name | `sources` with footnotes, who wrote it, trust level (`generated` / `verified`) |
+
+**How a concept is organised** – one Markdown file with YAML frontmatter; its id is its path (`concepts/a2a`). The curator or the agent picks a directory and a type:
+
+| Directory | Holds |
+|---|---|
+| `concepts/` | lecture concepts – agents, tools, MCP, A2A, memory, RAG, … |
+| `workflows/` | workflow patterns of agent teams (sequential, parallel, graph, loop, …) |
+| `course/` | course organisation, hands-on tasks, the exam |
+| `project/` | how this app works |
+| `learned/` | anything else (default) |
+
+| Type (`type:`) | For | Usual directory |
+|---|---|---|
+| `Concept` | what something is and how it works (default) | `concepts/` |
+| `Workflow Pattern` | how agents are wired together – sequence, parallel, loop, graph, routing, teams | `workflows/` |
+| `Comparison` | two or more things side by side – differences, when to use which | any |
+| `Playbook` | steps to do something – set up, run, deploy, fix | `project/` |
+| `Reference` | facts to look up – lists, settings, limits, versions | any |
+| `Course Info` | course organisation – dates, tasks, exam | `course/` |
+
+Every concept also carries `title`, `description`, `tags`, `sources` (shown as footnotes), `generated` (who wrote it, when, from what – e.g. `curator:researcher_agent`, course documents) and, once you have reviewed it, `verified`. Until then it is marked *unverified*. Types are free in OKF v0.3; this list is the app's own and lives in one place (`CONCEPT_TYPES` in `app/context/okf/okf_handler.py`): the curator must pick one of them (JSON schema), `okf_propose` maps synonyms (`How-to` → `Playbook`), the agents get the list with its meanings in the `okf_search` tool description and can filter with `concept_type`, `okf_read` returns `type_meaning`, and **📖 Knowledge** shows the meaning as a tooltip on each type.
 
 The agents use three function tools (`app/agent_repo/tools/okf_tools.py`): `okf_search`, `okf_read` (a concept with its links and backlinks) and `okf_browse` (a directory index). Welcome, Course Expert and Tutor check the knowledge base first and the course documents for the rest. **📖 Knowledge** in the sidebar lets you browse, read and review the concepts (`GET /api/v1/okf`).
 
@@ -288,7 +319,7 @@ The agents remember facts about you across conversations (level, preferences, we
 
 - **Read:** the agents and teams you talk to, via `preload_memory` before each model call.
 - **Write:** the apps you talk to directly (`memory_write` in `agent_registry.py`); `MemoryWriterPlugin` sends each request to Memory Bank, which extracts facts in the background.
-- **Neither:** workflow steps and every agent that calls an external service (KARP, Summary Critic) – your memory never leaves the app.
+- **Neither:** workflow steps (except the Deep Research synthesizer, which reads it) and every agent that calls an external service (KARP, Summary Critic) – your memory never leaves the app.
 
 **🧠 Memory** in the sidebar lists the facts.
 
@@ -327,7 +358,7 @@ ADK emits OpenTelemetry spans for every agent run, model call and tool call; `ap
 | Folder · eval set | What it checks | Cases | Default metrics |
 |---|---|---|---|
 | `course_expert` · `course_expert_course` | Does the **Course Expert** answer course questions correctly from the course documents? | `graph_workflow` (a lecture pattern this app demonstrates), `exam` | answer correct, answer rubrics, tool-use rubrics |
-| `okf_curator` · `okf_curator_decisions` | Does the **knowledge curator** decide right what goes into the knowledge base? Same rules, input and JSON schema as in the app (`CURATOR_RULES`, `build_input`, `CuratorDecision`), run as an `LlmAgent` with `output_schema`. | `small_talk`, `personal_facts`, `own_notes_summary`, `already_known` → **none**; `new_concept` → **new** (with sources); `update_concept` → **update** of `concepts/a2a` | answer correct (the decision vs. the reference), answer rubrics |
+| `okf_curator` · `okf_curator_decisions` | Does the **knowledge curator** decide right what goes into the knowledge base? Same rules, input and JSON schema as in the app (`CURATOR_RULES`, `build_input`, `CuratorDecision`), run as an `LlmAgent` with `output_schema`. | `small_talk`, `personal_facts`, `own_notes_summary`, `already_known` → **none**; `new_concept` → **new** (with sources); `update_concept` → **update** of `concepts/a2a`; `type_comparison`, `type_playbook`, `type_workflow_pattern` → **new** with the right type | answer correct (the decision vs. the reference), answer rubrics |
 | `okf_usage` · `okf_usage` | Does the agent **use what the knowledge base knows**? The Course Expert with a fixed test knowledge base (`evals/okf_usage/okf/`, two concepts), pinned by the session state `okf_fixture` – the live knowledge base stays untouched. | `covered_graph_workflow`, `covered_a2a` → `okf_read` of the concept; `not_covered_gke` → falls back to the course documents | tool trajectory (`IN_ORDER`), tool-use rubrics, answer rubrics |
 
 **Not in git:** the eval sets and the test knowledge base contain course content (`*.evalset.json`, `evals/*/okf/` are git-ignored); `.gcloudignore` uploads them to Cloud Build, so the deployed app has them. In the course eval the search queries vary, so an exact tool trajectory is not a fair measure – tick it on the page to see it anyway. All eval sets turn off knowledge-base writes (`team_okf_mode: off`), and evals run without the curator plugin, so an eval never changes the knowledge base.
@@ -357,10 +388,10 @@ The knowledge base was empty, so in both cases the agent first searched it (`okf
 
 | Eval set | Result | Details |
 |---|---|---|
-| `okf_curator_decisions` | **✓ 6 of 6 passed** (also 12 of 12 with 2 runs per case) | every decision right (none / new / update), all rubrics 1.00; 1.8–8.1 s and 1.3k–2.7k tokens per decision (one LLM call) |
-| `okf_usage` | **✓ 3 of 3 passed** | tool trajectory, tool-use and answer rubrics all 1.00. Covered questions: `okf_read` of the concept, 3–5 tool calls, 8–16 s. The uncovered question fell back to the course documents correctly, but searched them 9 times (11 tool calls, 32 s, ~250k tokens) – the Course Expert kept rephrasing when the documents had no clear answer. Fixed: a search budget (`RAG_MAX_SEARCHES`, default 3 per agent and request) and a prompt rule to stop after two searches without an answer. |
+| `okf_curator_decisions` | **✓ 9 of 9 passed** | every decision right (none / new / update) **and every type right** (Concept, Comparison, Playbook, Workflow Pattern), all rubrics 1.00; 2–8 s and 1.3k–2.7k tokens per decision (one LLM call) |
+| `okf_usage` | **✓ 3 of 3 passed** | tool trajectory, tool-use and answer rubrics all 1.00. Covered questions: `okf_read` of the concept, 3–5 tool calls, 12–16 s. The uncovered question falls back to the course documents: 4 tool calls, 16 s, ~39k tokens – before the search budget it searched 9 times (11 tool calls, 32 s, ~250k tokens). |
 
-The first curator run found a real weakness: when the question was personal but the material contained a course snippet, the curator proposed a concept from the material (`personal_facts` → `new`). `CURATOR_RULES` now says: judge the answer, not the material – and for an update keep every correct statement of the old concept.
+The course eval passed again with the search budget (2 of 2, 2–3 tool calls per case). The first curator run found a real weakness: when the question was personal but the material contained a course snippet, the curator proposed a concept from the material (`personal_facts` → `new`). `CURATOR_RULES` now says: judge the answer, not the material – and for an update keep every correct statement of the old concept.
 
 **ADK web UI:**
 
@@ -426,7 +457,7 @@ Each team shows a different level of how dynamic the collaboration is:
 
 **Team at work panel:** while a request runs it draws the team as a live graph – hubs for teams with a lead, a circle around the shared board for the Peer Team, the real graph from START for workflows. Nodes light up when their agent starts (`ProgressPlugin`, `before_agent_callback`), pulse while working, turn amber while waiting for you; every handoff, call and result is a numbered arrow; only the newest arrow moves while the request runs. When it is done, all arrows stand still and a green **✓ Workflow finished** bar shows the number of steps and the duration. Below: activity log, members, your decisions, the plan (Level 3) or the board (Level 5), and counters. Members and edges come from the agent tree (`app/agent_repo/team_structure.py`), live states from `app/handlers/event_presenter.py`.
 
-**🗺 Topology** (header, and in the Team at work panel) shows the complete ADK agent tree (`GET /api/v1/topology`): types, models, tools, guards (callbacks) and which agents each may transfer to.
+**🗺 Topology** (button in the Team at work panel) shows the complete ADK agent tree (`GET /api/v1/topology`): types, models, tools, guards (callbacks) and which agents each may transfer to.
 
 **🎛️ Settings** controls levels 3–5 and external calls: max. worker calls (L3), new specialists *Off / Ask me / Auto* with limit and allowed tools (L4), peer handoffs (L5), external A2A calls (default *Ask me*). Settings are stored in the browser and sent with each message; defaults come from `TEAM_*` in `.env`. Code: `app/agent_repo/team_controls.py`.
 
@@ -584,6 +615,6 @@ app/
   ui/                     chat UI (HTML/CSS/JS), manual.html, evals.html
 deploy/                   Dockerfile, Cloud Build, Cloud Run service, deploy/README.md
 docs/                     logo and team diagrams (make_diagrams.py)
-evals/                    ADK eval set for the Course Expert (adk web / adk eval / 🧪 Evals)
+evals/                    ADK eval sets: Course Expert, knowledge curator, knowledge-base use (adk web / adk eval / 🧪 Evals)
 external_agents/          Summary Critic (own A2A service)
 ```

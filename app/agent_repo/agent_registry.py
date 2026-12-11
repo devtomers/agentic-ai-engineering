@@ -29,7 +29,7 @@ from app.agent_repo.team_structure import graph_edges, team_members
 from app.agent_repo.tutor_agent import tutor_agent
 
 # Optional UI capability flags an entry may set to True.
-_UI_FLAGS = ("has_upload", "has_artifacts", "has_rag")
+_UI_FLAGS = ("has_upload",)  # shows the 📎 upload button
 
 
 AGENT_REGISTRY: dict[str, dict] = {
@@ -48,7 +48,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "description": "Summarizes texts and uploaded documents.",
         "icon": "📝",
         "has_upload": True,
-        "has_artifacts": True,
     },
     "researcher_agent": {
         "memory_write": True,
@@ -65,7 +64,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "label": "Course Expert",
         "description": "Answers only from the course documents (RAG).",
         "icon": "📚",
-        "has_rag": True,
     },
     "tutor_agent": {
         "memory_write": True,
@@ -91,7 +89,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "description": "Level 1 · fixed workflow: parallel research → write ⇄ review → PDF.",
         "icon": "📄",
         "level": 1,
-        "has_artifacts": True,
     },
     "report_graph": {
         "agent": report_graph,
@@ -99,7 +96,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "description": "Level 1 · graph-based workflow: parallel research → JoinNode → write ⇄ review (conditional route) → PDF.",
         "icon": "🕸️",
         "level": 1,
-        "has_artifacts": True,
     },
     "summary_team": {
         "agent": summary_team,
@@ -108,7 +104,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "icon": "🧪",
         "level": 1,
         "has_upload": True,
-        "has_artifacts": True,
         "team_controls": ["external"],
     },
     "deep_research": {
@@ -126,7 +121,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "icon": "🎓",
         "level": 2,
         "has_upload": True,
-        "has_artifacts": True,
         "team_controls": ["external"],
     },
     "orchestrator_agent": {
@@ -137,7 +131,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "icon": "🧠",
         "level": 4,
         "has_upload": True,
-        "has_artifacts": True,
         "team_controls": ["worker_calls", "spawn", "external"],
     },
     "peer_team": {
@@ -148,7 +141,6 @@ AGENT_REGISTRY: dict[str, dict] = {
         "icon": "🤝",
         "level": 5,
         "has_upload": True,
-        "has_artifacts": True,
         "team_controls": ["handoff", "external"],
     },
 }
@@ -168,9 +160,9 @@ def get_agent(agent_id: str) -> BaseAgent:
 def list_agents() -> list[dict]:
     """Return metadata for all registered agents (for the UI).
 
-    Optional fields: ``memory_write`` (saves to the shared memory), the flags ``has_upload``, ``has_artifacts`` and
-    ``has_rag`` (show the upload button / panels), ``level`` (1-5) and
-    ``team_controls`` (which controls the Team panel shows), ``external`` (talks to an
+    Optional fields: ``memory_write`` (saves to the shared memory), the flag ``has_upload`` (shows
+    the upload button; Artifacts and RAG Docs are there for every agent), ``level`` (1-5) and
+    ``team_controls`` (which boxes 🎛️ Settings shows), ``external`` (talks to an
     external A2A agent) and, for teams and external agents, ``members``
     (see ``team_structure.team_members``) for the live team overview.
     """

@@ -107,8 +107,8 @@ async def ask_karp(request: str, skill: str, tool_context: ToolContext) -> dict:
     """Ask KARP, an EXTERNAL agent of another organisation (via the A2A protocol).
 
     Four AI models (GPT, Gemini, Grok, Claude) each search the web and judge – an
-    independent second opinion from outside this app. Each call needs the user's
-    permission and uses KARP's small free daily quota, so use it only for what matters.
+    independent second opinion from outside this app. A call may need the user's
+    permission (depending on their settings) and uses KARP's small free daily quota, so use it only for what matters.
 
     Args:
         request: For fact_check: ONE short factual claim as a statement. For

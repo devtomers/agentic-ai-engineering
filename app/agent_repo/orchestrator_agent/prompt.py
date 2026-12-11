@@ -26,7 +26,7 @@ External agent (another organisation, via the A2A protocol):
 - ask_karp: KARP lets GPT, Gemini, Grok and Claude search the web and judge. Use
   skill "fact_check" for ONE important factual claim, "research_cards" for an open
   research question. Use it when the user wants facts checked or verified externally,
-  at most 1-2 calls. Each call needs the user's approval because data leaves the app.
+  at most 1-2 calls. Depending on the user's settings a call may need their approval, because data leaves the app.
 
 New specialists (`spawn_specialist`): only if no worker fits the step (e.g. a domain-expert
 role, a quiz generator with a special format, a devil's advocate). Write a precise

@@ -39,6 +39,28 @@ RESERVED = {"index.md", "log.md"}
 _LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _WORD = re.compile(r"[\w-]+", re.UNICODE)
 
+# Kind of knowledge a concept holds (frontmatter "type"). OKF leaves the values to the
+# bundle; this is the app's list – the agents get it in the tool descriptions, the curator
+# in its rules, the UI as tooltips. One place, so everyone means the same thing.
+CONCEPT_TYPES: dict[str, str] = {
+    "Concept": "what something is and how it works (default)",
+    "Workflow Pattern": "how agents are wired together – sequence, parallel, loop, graph, routing, teams",
+    "Comparison": "two or more things side by side – differences, when to use which",
+    "Playbook": "steps to do something – set up, run, deploy, fix",
+    "Reference": "facts to look up – lists, settings, limits, versions",
+    "Course Info": "course organisation – dates, tasks, exam",
+}
+TYPES_TEXT = "; ".join(f'"{name}" = {meaning}' for name, meaning in CONCEPT_TYPES.items())
+_TYPE_ALIASES = {"howto": "Playbook", "guide": "Playbook", "workflow": "Workflow Pattern", "pattern": "Workflow Pattern",
+                 "course": "Course Info", "comparisons": "Comparison", "vs": "Comparison"}
+
+
+def normalize_type(value: object) -> str:
+    """The canonical type name for *value* ("how to", "workflow pattern" …), or "" if unknown."""
+    key = re.sub(r"[^a-z]", "", str(value or "").lower())
+    exact = next((t for t in CONCEPT_TYPES if re.sub(r"[^a-z]", "", t.lower()) == key), "")
+    return exact or _TYPE_ALIASES.get(key, "")
+
 
 @dataclass
 class Concept:
@@ -237,13 +259,19 @@ class OkfBundle:
             "concepts": [c.summary() for c in self.concepts.values() if c.directory == directory],
         }
 
-    def search(self, query: str, limit: int = 6) -> list[dict]:
-        """Keyword search: title and tags weigh most, then description, then body text."""
+    def search(self, query: str, limit: int = 6, concept_type: str = "") -> list[dict]:
+        """Keyword search: title and tags weigh most, then description, then body text.
+
+        *concept_type* (one of ``CONCEPT_TYPES``) keeps only concepts of that type.
+        """
         terms = [t for t in _WORD.findall(query.lower()) if len(t) > 1]
         if not terms:
             return []
+        wanted = normalize_type(concept_type)
         results = []
         for c in self.concepts.values():
+            if wanted and normalize_type(c.meta.get("type")) != wanted:
+                continue
             title = c.title.lower()
             tags = " ".join(str(t) for t in c.meta.get("tags") or []).lower()
             description = str(c.meta.get("description") or "").lower()
@@ -289,6 +317,7 @@ class OkfBundle:
             "path": str(self.root),
             "learned_store": _learned_store_name(),
             "directories": self.directories(),
+            "types": CONCEPT_TYPES,
             "concepts": [
                 {
                     **c.summary(),

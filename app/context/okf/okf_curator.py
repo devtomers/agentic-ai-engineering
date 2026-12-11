@@ -33,6 +33,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from app import config
+from app.context.okf.okf_handler import CONCEPT_TYPES, TYPES_TEXT
 
 logger = structlog.get_logger(__name__)
 
@@ -66,6 +67,8 @@ class CuratorDecision(BaseModel):
     tags: list[str]
     sources: list[_Source]
     directory: str = Field(description="concepts | workflows | course | project | learned")
+    concept_type: Literal[tuple(CONCEPT_TYPES)] = Field(  # type: ignore[valid-type]
+        description="Kind of knowledge – see the rules")
     update_of: str = Field(description="Id of the concept to update (only for update)")
 
 
@@ -91,7 +94,12 @@ Choose "new" for a self-contained topic: a short title, a one-sentence descripti
 a neutral Markdown body of 80-300 words with only facts backed by the material. Link
 related existing concepts as [Title](/<id>.md). directory: concepts (lecture concepts),
 workflows (workflow patterns), course (course organisation and exam), project (this
-app), learned (anything else). Give the sources the facts come from (document names or
+app), learned (anything else). concept_type – what kind of knowledge the body holds:
+""" + TYPES_TEXT + """. Pick by the shape of the body, not by the topic (a
+comparison of two lecture concepts is a "Comparison"). For an update, keep the type of
+the existing concept unless the body changes its kind. Directory and type usually go
+together (workflows → "Workflow Pattern", course → "Course Info"), but a comparison of
+two concepts is still a "Comparison". Give the sources the facts come from (document names or
 URLs from the material). Write in English.
 
 Choose "update" if an existing concept (shown in full below) is incomplete or wrong:
@@ -223,6 +231,7 @@ async def curate(*, data: dict, mode: str, agent_id: str, agent_label: str, sess
         body=decision.body,
         by=f"curator:{agent_id}",
         directory=decision.directory or "learned",
+        concept_type=decision.concept_type,
         tags=decision.tags,
         sources=[s.model_dump() for s in decision.sources],
         update_of=decision.update_of.strip() if decision.action == "update" else None,

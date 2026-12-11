@@ -244,7 +244,7 @@ def check_okf_allowed(tool_context: ToolContext, title: str, target: str, update
     """Return a tool result that blocks or pauses a knowledge-base write, or None to proceed."""
     mode = get_setting(tool_context, OKF_MODE)
     if mode == "off":
-        return {"status": "disabled", "message": "Adding to the knowledge base is switched off by the user. Just answer."}
+        return {"status": "okf_disabled", "message": "Adding to the knowledge base is switched off by the user. Just answer."}
     status = approval_status(tool_context)
     if status == "rejected":
         return {"status": "rejected_by_user", "message": "The user did not want this in the knowledge base. Do not propose it again."}

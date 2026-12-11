@@ -11,6 +11,12 @@ from app.context.rag.rag_engine_handler import _rag, rag_engine_handler
 logger = structlog.get_logger(__name__)
 
 _TOP_K = 5
+_RETRY_DELAYS = (0.5, 1.5)  # RAG Engine answers 500 now and then (e.g. right after it was switched on)
+
+
+def _is_server_error(e: Exception) -> bool:
+    code = getattr(e, "code", None) or getattr(e, "status_code", None)
+    return isinstance(code, int) and code >= 500
 
 
 def _retrieve(query: str) -> list[dict]:
@@ -58,7 +64,15 @@ async def search_course_documents(query: str, tool_context: ToolContext) -> dict
     if not rag_engine_handler.available:
         return {"status": "unavailable", "message": "The course document store is not available."}
     try:
-        passages = await asyncio.to_thread(_retrieve, query)
+        for delay in (*_RETRY_DELAYS, None):
+            try:
+                passages = await asyncio.to_thread(_retrieve, query)
+                break
+            except Exception as e:
+                if delay is None or not _is_server_error(e):
+                    raise
+                logger.info("Course document search: server error, retrying", error=str(e)[:120], delay=delay)
+                await asyncio.sleep(delay)
     except Exception as e:
         logger.warning("Course document search failed", error=str(e))
         return {"status": "error", "message": f"Search failed: {e}"}
@@ -68,7 +82,7 @@ async def search_course_documents(query: str, tool_context: ToolContext) -> dict
             "searches_left": left,
             "message": (
                 "No matching passages. The corpus may be empty – documents can be added "
-                "in the 'RAG Docs' panel of the Course Expert."
+                "in the 🗂️ RAG Docs panel."
             ),
         }
     return {"status": "ok", "searches_left": left, "passages": passages}

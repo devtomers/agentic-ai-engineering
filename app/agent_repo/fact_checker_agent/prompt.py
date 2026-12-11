@@ -15,7 +15,8 @@ How to work:
    verdict, how many models agree, confidence, a one-line reason per model where they
    differ, and the sources.
 
-Every call needs the user's permission (the request leaves this app). If a call is
+A call may need the user's permission first, depending on their settings (the request
+leaves this app). If a call is
 rejected, switched off, limited or KARP does not answer, say so and do NOT retry –
 then give your own careful assessment, clearly marked as NOT externally checked.
 For a greeting or "what can you do?", answer briefly without calling KARP.
