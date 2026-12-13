@@ -5,15 +5,13 @@
 <h1 align="center">Agentic AI Engineering</h1>
 
 <p align="center">
-  A study assistant that shows you how agent teams work – while they work.<br>
+  A multi-agent study assistant that makes agent collaboration patterns visible as they run.<br>
   <sub>Google ADK 2 · A2A · MCP · Gemini · FastAPI · Cloud Run</sub>
 </p>
 
 ---
 
-Ask it to summarize a document, research a topic, quiz you or write a report. Behind the chat, the same handful of agents is wired into the collaboration patterns of the FHNW course *Agentic AI Engineering* – pipelines, graphs, code-driven workflows, a coordinator, a self-organizing team and agents from other organisations over A2A. Pick a team, send a request and watch how it gets done.
-
-**Why:** on a slide every architecture looks clean. Here they solve real tasks side by side, so you can see who decides what happens next, what it costs, how predictable it is – and where you stay in control. Every view is built from the live ADK agent tree and event stream, nothing is mocked.
+Built for the FHNW course *Agentic AI Engineering*, the app implements the course's multi-agent patterns on one shared set of agents: fixed pipelines, graph- and code-driven workflows, a coordinator, an orchestrator that creates specialists, a self-organizing peer team and external agents over A2A. Every pattern handles the same real tasks (summaries, research, quizzes, reports), so control flow, cost and predictability can be compared side by side. All views are generated from the live ADK agent tree and event stream, and approval controls define how autonomously each team may act.
 
 ### Quickstart
 
