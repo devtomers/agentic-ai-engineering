@@ -9,6 +9,17 @@
   <sub>Google ADK 2 · A2A · MCP · Gemini · FastAPI · Cloud Run</sub>
 </p>
 
+> [!IMPORTANT]
+> **No course content included.** For copyright reasons this repository contains no course material – no slides, no knowledge, no course eval questions. The app runs right away, but the course-specific parts only work fully once you add your own material:
+>
+> | What | State after cloning | What to do |
+> |---|---|---|
+> | **Course documents (RAG)** | empty corpus | Upload the lecture slides in **🗂️ RAG Docs** (or copy them to `gs://<bucket>/rag/`) – [6.3](#63-add-course-documents-rag). Until then the Course Expert, Welcome agent, Tutor and the course-research steps of the teams answer that the course documents do not cover the question. |
+> | **Knowledge base (OKF)** | empty | Nothing – it grows by itself while you use the app (knowledge curator, [6.4](#64-knowledge-base-okf)), best once the course documents are in. |
+> | **Eval sets** | not included | The 🧪 Evals page lists no sets until you add `*.evalset.json` files to `evals/<agent>/` (and the test knowledge base `evals/okf_usage/okf/`) – format in [6.8](#68-evaluate-an-agent-adk-eval--evals-page). |
+>
+> Everything else – web research, summaries, reports, quizzes and all team patterns – works without it.
+
 ---
 
 Built for the FHNW course *Agentic AI Engineering*, the app implements the course's multi-agent patterns on one shared set of agents: fixed pipelines, graph- and code-driven workflows, a coordinator, an orchestrator that creates specialists, a self-organizing peer team and external agents over A2A. Every pattern handles the same real tasks (summaries, research, quizzes, reports), so control flow, cost and predictability can be compared side by side. All views are generated from the live ADK agent tree and event stream, and approval controls define how autonomously each team may act.
@@ -38,16 +49,6 @@ uv run uvicorn agentic_ai_main:app --port 8000
 ```
 
 Open **http://localhost:8000** – the Welcome agent answers. Next: pick an agent or team in the sidebar, **❓ Manual** explains the UI, **🧪 Evals** runs the evaluation. Docker: [6.6](#66-run-with-docker), Cloud Run: [7](#7-deploy-to-cloud-run).
-
-> **No course content included.** For copyright reasons this repository contains no course material – no slides, no knowledge, no course eval questions. The app runs right away, but the course-specific parts only work fully once you add your own material:
->
-> | What | State after cloning | What to do |
-> |---|---|---|
-> | **Course documents (RAG)** | empty corpus | Upload the lecture slides in **🗂️ RAG Docs** (or copy them to `gs://<bucket>/rag/`) – [6.3](#63-add-course-documents-rag). Until then the Course Expert, Welcome agent, Tutor and the course-research steps of the teams answer that the course documents do not cover the question. |
-> | **Knowledge base (OKF)** | empty | Nothing – it grows by itself while you use the app (knowledge curator, [6.4](#64-knowledge-base-okf)), best once the course documents are in. |
-> | **Eval sets** | not included | The 🧪 Evals page lists no sets until you add `*.evalset.json` files to `evals/<agent>/` (and the test knowledge base `evals/okf_usage/okf/`) – format in [6.8](#68-evaluate-an-agent-adk-eval--evals-page). |
->
-> Everything else – web research, summaries, reports, quizzes and all team patterns – works without it.
 
 ### Contents
 
