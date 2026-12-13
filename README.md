@@ -9,6 +9,8 @@
   <sub>Google ADK 2 · A2A · MCP · Gemini · FastAPI · Cloud Run</sub>
 </p>
 
+A study assistant for the FHNW course *Agentic AI Engineering* that solves the same tasks – summaries, research, quizzes and reports – with every multi-agent pattern of the course, from fixed pipelines to self-organizing teams and external agents over A2A. A live view built from the ADK event stream shows which agent acts and how control moves, while approval controls decide how much each team may do on its own.
+
 > [!IMPORTANT]
 > **No course content included.** For copyright reasons this repository contains no course material – no slides, no knowledge, no course eval questions. The app runs right away, but the course-specific parts only work fully once you add your own material:
 >
@@ -21,8 +23,6 @@
 > Everything else – web research, summaries, reports, quizzes and all team patterns – works without it.
 
 ---
-
-Built for the FHNW course *Agentic AI Engineering*, the app implements the course's multi-agent patterns on one shared set of agents: fixed pipelines, graph- and code-driven workflows, a coordinator, an orchestrator that creates specialists, a self-organizing peer team and external agents over A2A. Every pattern handles the same real tasks (summaries, research, quizzes, reports), so control flow, cost and predictability can be compared side by side. All views are generated from the live ADK agent tree and event stream, and approval controls define how autonomously each team may act.
 
 ### Quickstart
 
