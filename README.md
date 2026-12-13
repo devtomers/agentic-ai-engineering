@@ -83,6 +83,7 @@ Open **http://localhost:8000** – the Welcome agent answers. Next: pick an agen
     - [9.8 Deep Research (dynamic workflow)](#98-deep-research-dynamic-workflow)
     - [9.9 Team structures of the lecture](#99-team-structures-of-the-lecture)
 - [Project structure](#project-structure)
+- [Tools used](#tools-used)
 
 ### The teams
 
@@ -629,3 +630,9 @@ docs/                     logo and team diagrams (make_diagrams.py)
 evals/                    ADK eval sets: Course Expert, knowledge curator, knowledge-base use (adk web / adk eval / 🧪 Evals)
 external_agents/          Summary Critic (own A2A service)
 ```
+
+## Tools used
+
+This project was built with the help of Claude Code (Anthropic). It helped write and test the code, analyse the test and evaluation results, and word this README.
+
+The decisions were mine: which agent patterns and teams to build, how the agents, tools and approval controls work, and how the app is tested and evaluated. I tested the app myself in the browser, locally and on Cloud Run.
